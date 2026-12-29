@@ -2860,16 +2860,20 @@ export class GameRenderer {
         rig.boostFlame.visible = true;
         const flicker = 0.85 + 0.35 * Math.sin(this.animTime * 52 + car.gridIndex);
         const boostScale =
-          hasDrsBoost || (hasDriftBoost && car.driftBoostTier >= 2)
+          hasDriftBoost && car.driftBoostTier >= 3
+            ? 1.78
+            : hasDrsBoost || (hasDriftBoost && car.driftBoostTier >= 2)
             ? 1.48
             : hasLaunchBoost
             ? 1.32
             : hasDriftBoost
-            ? 1.15
+            ? 1.18
             : 0.95;
         rig.boostFlame.scale.set(boostScale * 0.95, boostScale * 0.95, boostScale * flicker);
         rig.boostFlameMat.color.setHex(
-          hasDrsBoost
+          hasDriftBoost && car.driftBoostTier >= 3
+            ? 0xc084fc
+            : hasDrsBoost
             ? 0x22d3ee
             : hasLaunchBoost
             ? 0x22e564
@@ -2880,7 +2884,7 @@ export class GameRenderer {
             : 0x7dd3fc
         );
         // Trail boost sparks/energy puffs
-        if (car.isPlayer && Math.random() < 0.65) {
+        if (car.isPlayer && Math.random() < (car.driftBoostTier >= 3 ? 0.85 : 0.65)) {
           const fwdX = Math.sin(rHeading);
           const fwdZ = Math.cos(rHeading);
           this.spawnParticle(
@@ -2890,9 +2894,9 @@ export class GameRenderer {
             -fwdX * 8,
             0.8 + Math.random(),
             -fwdZ * 8,
-            hasDrsBoost ? 0x22d3ee : hasLaunchBoost ? 0x4ade80 : hasDriftBoost && car.driftBoostTier >= 2 ? 0x38bdf8 : hasDriftBoost ? 0xffb020 : 0xbae6fd,
-            0.24,
-            0.78
+            hasDriftBoost && car.driftBoostTier >= 3 ? 0xc084fc : hasDrsBoost ? 0x22d3ee : hasLaunchBoost ? 0x4ade80 : hasDriftBoost && car.driftBoostTier >= 2 ? 0x38bdf8 : hasDriftBoost ? 0xffb020 : 0xbae6fd,
+            0.26,
+            car.driftBoostTier >= 3 ? 0.95 : 0.78
           );
         }
       } else if (hasBackfire) {
@@ -2954,11 +2958,13 @@ export class GameRenderer {
         this.addSkidMark(rearX - rightX * 1.05, ry, rearZ - rightZ * 1.05, effHeading, rPitch);
 
         if (car.isDrifting || car.slipAmount > 0.34 || car.tireHealth < 25) {
-          // Charged drift sparks turn gold/cyan when Drift Boost is ready!
+          // Charged drift sparks escalate Gold (Mini) -> Cyan (Super) -> Electric Purple (Ultra)!
           const smokeCol =
-            car.isDrifting && car.driftCharge >= 0.68
+            car.isDrifting && car.driftCharge >= 1.85
+              ? 0xc084fc
+              : car.isDrifting && car.driftCharge >= 0.95
               ? 0x38bdf8
-              : car.isDrifting && car.driftCharge >= 0.28
+              : car.isDrifting && car.driftCharge >= 0.22
               ? 0xfbbf24
               : 0xe2e8f0;
           this.spawnParticle(
@@ -3386,7 +3392,9 @@ export class GameRenderer {
         (playerCar.drsActiveTimer || 0) > 0 ||
         (playerCar.launchBoostTimer || 0) > 0;
       const targetFovExtra =
-        (playerCar.driftBoostTimer > 0 && playerCar.driftBoostTier >= 2) || (playerCar.drsActiveTimer || 0) > 0
+        playerCar.driftBoostTimer > 0 && playerCar.driftBoostTier >= 3
+          ? 6.2
+          : (playerCar.driftBoostTimer > 0 && playerCar.driftBoostTier >= 2) || (playerCar.drsActiveTimer || 0) > 0
           ? 4.6
           : boostActive
           ? 3.2

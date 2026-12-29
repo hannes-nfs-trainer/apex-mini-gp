@@ -1686,6 +1686,11 @@ html, body {
   box-shadow: 0 0 18px rgba(56, 189, 248, 0.85);
 }
 
+.drift-badge.boost-ultra {
+  background: linear-gradient(135deg, #a855f7, #ec4899, #f59e0b);
+  box-shadow: 0 0 22px rgba(192, 132, 252, 0.95);
+}
+
 .drift-badge.boost-slip {
   background: linear-gradient(135deg, #0ea5e9, #0284c7);
   box-shadow: 0 0 16px rgba(14, 165, 233, 0.8);

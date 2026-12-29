@@ -1000,12 +1000,17 @@ export class SoundEngine {
   playBoost(kind = 'drift_mini') {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
-    const isSuper = kind === 'drift_super' || kind === 'drs';
+    const isUltra = kind === 'drift_ultra';
+    const isSuper = isUltra || kind === 'drift_super' || kind === 'drs';
     const isLaunch = kind === 'launch';
     const c = ZIMMER_CHORDS[this.chordIndex] || ZIMMER_CHORDS[0];
 
-    // Warm harmonic riser chord (root fifth + soaring octave)
-    const freqs = isSuper || isLaunch ? [c.mid, c.mid * 1.5, c.mid * 2.0] : [c.mid, c.mid * 1.5];
+    // Warm harmonic riser chord (root fifth + soaring octave; Ultra adds glorious high 5th!)
+    const freqs = isUltra
+      ? [c.mid, c.mid * 1.5, c.mid * 2.0, c.mid * 3.0]
+      : isSuper || isLaunch
+      ? [c.mid, c.mid * 1.5, c.mid * 2.0]
+      : [c.mid, c.mid * 1.5];
     freqs.forEach((f, idx) => {
       const osc = this.ctx.createOscillator();
       osc.type = idx === 0 ? 'triangle' : 'sine';

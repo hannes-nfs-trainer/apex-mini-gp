@@ -46,9 +46,11 @@ export function createCarState(driver, gridSlot, gridIndex, track = null) {
     driftIntensity: 0,     // 0..1 active drift intensity
     driftVisualAngle: 0,   // extra visual tail-out yaw while drifting
     prevDriftVisualAngle: 0,
-    driftCharge: 0,        // 0..1 charges while drifting for Tier 1 / Tier 2 boost!
+    driftCharge: 0,        // 0..3.0 continuous drift duration charge -> scales boost power & duration!
+    driftGraceTimer: 0,    // short grace window so micro-corrections don't lose drift charge
     driftBoostTimer: 0,
-    driftBoostTier: 0,     // 0 | 1 (mini) | 2 (super)
+    driftBoostPower: 0,    // 0..1 continuous power of currently active drift boost
+    driftBoostTier: 0,     // 0 | 1 (mini) | 2 (super) | 3 (ultra)
     isDrifting: false,
     curbRumble: 0,
 
@@ -290,13 +292,16 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     topSpeed *= car.driver.ai.pace * diff.paceMul * car.aiMistakeFactor;
   }
 
-  // Active Drift Boost
+  // Active Progressive Drift Boost (scales continuously from +14% Mini up to +35% Ultra!)
   if (car.driftBoostTimer > 0) {
     car.driftBoostTimer = Math.max(0, car.driftBoostTimer - dt);
-    const tier2 = car.driftBoostTier >= 2;
-    topSpeed *= tier2 ? PHYSICS.driftBoostTier2Speed : PHYSICS.driftBoostTier1Speed;
-    boostAccelMul *= tier2 ? PHYSICS.driftBoostTier2Accel : PHYSICS.driftBoostTier1Accel;
-    if (car.driftBoostTimer === 0) car.driftBoostTier = 0;
+    const bp = Math.max(0, Math.min(1, car.driftBoostPower || 0));
+    topSpeed *= 1.14 + bp * 0.21;
+    boostAccelMul *= 1.45 + bp * 0.55;
+    if (car.driftBoostTimer === 0) {
+      car.driftBoostTier = 0;
+      car.driftBoostPower = 0;
+    }
   }
 
   // Slipstream drafting behind rival + Slingshot Carryover for clean overtaking!
@@ -429,47 +434,66 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const brake = car.smoothBrake;
   const steer = car.smoothSteer;
 
+  // Natural & Effortless Drift Triggering (manual drift, firm corner push on phone/desktop, or Drift Mode!)
+  const firmCornerPush =
+    car.isPlayer &&
+    fwdSpeed > 18 &&
+    Math.abs(steer) > (handlingMode === 'drift' ? 0.32 : 0.54) &&
+    (throttle > 0.25 || brake > 0.12);
   const driftRequested =
     !isOffroad &&
-    fwdSpeed > 16 &&
+    fwdSpeed > 15 &&
     Math.abs(steer) > 0.20 &&
-    (Boolean(controls.drift) || (car.isPlayer && handlingMode === 'drift' && Math.abs(steer) > 0.42 && (throttle > 0.25 || brake > 0.2)));
+    (Boolean(controls.drift) || firmCornerPush);
 
   car.throttleInput = throttle;
   car.brakeInput = brake;
   car.steerAngle += (steer * 0.52 - car.steerAngle) * Math.min(1, dt * 18);
 
-  // Smooth Drift Charging & 2-Tier Drift Exit Boost!
+  // Continuous Progressive Drift Charging (0..3.0) -> Instant Auto-Fired Boost on Drift Exit!
+  // The longer you hold the drift, the stronger & longer the exit boost becomes (+14% Mini -> +25% Super -> +35% Ultra)!
   const wasDrifting = car.isDrifting;
-  car.isDrifting = driftRequested;
-  const targetDrift = driftRequested ? Math.min(1, (fwdSpeed / PHYSICS.maxSpeed) * 1.18) : 0;
-  car.driftIntensity += (targetDrift - car.driftIntensity) * Math.min(1, dt * (driftRequested ? 7.2 : 8.8));
-
   if (driftRequested) {
-    // Charges smoothly (~0.45s -> Tier 1 Mini Boost, ~1.05s -> Tier 2 Super Boost; extra responsive on Tokyo Garage concrete!)
+    car.isDrifting = true;
+    car.driftGraceTimer = 0.13;
     const garageBoost = track.theme === 'garage' ? 1.15 : 1.0;
-    car.driftCharge = Math.min(1, car.driftCharge + dt * garageBoost * (0.65 + 0.35 * Math.min(1, fwdSpeed / 40)));
-    // Clean drifting also slowly trickles charge into the manual DRS/Boost bar!
+    const steerScale = 0.65 + 0.35 * Math.min(1, Math.abs(steer) / 0.7);
+    car.driftCharge = Math.min(3.0, car.driftCharge + dt * garageBoost * steerScale * (0.76 + 0.38 * Math.min(1, fwdSpeed / 40)));
     if ((car.drsActiveTimer || 0) <= 0) {
-      car.drsCharge = Math.min(1, (car.drsCharge || 0) + dt * 0.11);
+      car.drsCharge = Math.min(1, (car.drsCharge || 0) + dt * 0.12);
     }
+  } else if (car.isDrifting && car.driftGraceTimer > 0 && Math.abs(steer) > 0.26 && !isOffroad && fwdSpeed > 14) {
+    // Brief grace window prevents micro-corrections from cutting a long drift short!
+    car.driftGraceTimer = Math.max(0, car.driftGraceTimer - dt);
   } else {
-    if (wasDrifting && !car.inLimpMode && fwdSpeed > 14) {
+    car.isDrifting = false;
+    car.driftGraceTimer = 0;
+    if (wasDrifting && !car.inLimpMode && fwdSpeed > 12 && car.driftCharge >= 0.22) {
       const boostDurMul = upg ? upg.boostDurMul : 1.0;
-      if (car.driftCharge >= 0.68) {
-        car.driftBoostTier = 2;
-        car.driftBoostTimer = PHYSICS.driftBoostTier2Dur * boostDurMul;
-        fwdSpeed = Math.min(topSpeed * PHYSICS.driftBoostTier2Speed, fwdSpeed + 4.8);
+      const power = Math.max(0, Math.min(1, (car.driftCharge - 0.22) / 2.28));
+      const speedMul = 1.14 + power * 0.21;
+      const instantKick = 3.8 + power * 11.2;
+      const duration = (1.0 + power * 1.85) * boostDurMul;
+
+      car.driftBoostPower = power;
+      car.driftBoostTimer = Math.max(car.driftBoostTimer, duration);
+      if (car.driftCharge >= 1.85) {
+        car.driftBoostTier = 3;
+        car.boostEvent = 'drift_ultra';
+      } else if (car.driftCharge >= 0.95) {
+        car.driftBoostTier = Math.max(car.driftBoostTier, 2);
         car.boostEvent = 'drift_super';
-      } else if (car.driftCharge >= 0.28) {
+      } else {
         car.driftBoostTier = Math.max(car.driftBoostTier, 1);
-        car.driftBoostTimer = Math.max(car.driftBoostTimer, PHYSICS.driftBoostTier1Dur * boostDurMul);
-        fwdSpeed = Math.min(topSpeed * PHYSICS.driftBoostTier1Speed, fwdSpeed + 2.6);
         car.boostEvent = 'drift_mini';
       }
+      fwdSpeed = Math.min(topSpeed * speedMul, fwdSpeed + instantKick);
     }
-    car.driftCharge = Math.max(0, car.driftCharge - dt * 3.0);
+    car.driftCharge = Math.max(0, car.driftCharge - dt * 4.5);
   }
+
+  const targetDrift = car.isDrifting ? Math.min(1, (fwdSpeed / PHYSICS.maxSpeed) * 1.22) : 0;
+  car.driftIntensity += (targetDrift - car.driftIntensity) * Math.min(1, dt * (car.isDrifting ? 6.5 : 8.2));
 
   // Acceleration / Carbon-Ceramic Braking / Smooth Momentum Coasting + 3D Slope Gravity!
   const prevFwdSpeed = fwdSpeed;

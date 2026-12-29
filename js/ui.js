@@ -551,8 +551,8 @@ export class UIController {
     const relBrake = (e) => {
       if (e.pointerId !== this.touchState.brakePointerId) return;
       const holdMs = performance.now() - this.touchState.brakeDownTime;
-      // Quick trail-brake tap (<240ms) while turning firmly latches a smooth drift until you straighten out!
-      if (!this.touchState.brakeSlideDrift && holdMs < 240 && Math.abs(this.touchState.steerValue) > 0.44) {
+      // Quick trail-brake tap (<480ms) while turning latches a smooth drift until you straighten out!
+      if (!this.touchState.brakeSlideDrift && holdMs < 480 && Math.abs(this.touchState.steerValue) > 0.30) {
         this.touchState.tapDriftLatch = true;
       }
       this.touchState.brakePointerId = null;
@@ -1213,7 +1213,7 @@ export class UIController {
 
     // Active DRS, Launch, Drift Charge, Drift Boost & Slipstream Slingshot Badge!
     const badge = this.els.hudDriftBadge;
-    badge.classList.remove('boost-super', 'boost-slip');
+    badge.classList.remove('boost-super', 'boost-ultra', 'boost-slip');
     if (drsActive) {
       badge.classList.remove('hidden');
       badge.classList.add('boost-super');
@@ -1224,11 +1224,15 @@ export class UIController {
       badge.textContent = '🚀 LAUNCH CONTROL BOOST!';
     } else if (playerCar.driftBoostTimer > 0) {
       badge.classList.remove('hidden');
-      if (playerCar.driftBoostTier >= 2) {
+      const bonusPct = Math.round(14 + (playerCar.driftBoostPower || 0) * 21);
+      if (playerCar.driftBoostTier >= 3) {
+        badge.classList.add('boost-ultra');
+        badge.textContent = `🚀 ULTRA DRIFT BOOST +${bonusPct}%!`;
+      } else if (playerCar.driftBoostTier >= 2) {
         badge.classList.add('boost-super');
-        badge.textContent = '💎 SUPER DRIFT BOOST +22%!';
+        badge.textContent = `⚡ SUPER DRIFT BOOST +${bonusPct}%!`;
       } else {
-        badge.textContent = '⚡ DRIFT BOOST +14%!';
+        badge.textContent = `🔥 DRIFT BOOST +${bonusPct}%!`;
       }
     } else if (playerCar.inSlipstream) {
       badge.classList.remove('hidden');
@@ -1239,16 +1243,19 @@ export class UIController {
       badge.classList.remove('hidden');
       badge.classList.add('boost-slip');
       badge.textContent = '⚡ SLINGSHOT BOOST +16%!';
-    } else if (playerCar.isDrifting && playerCar.driftIntensity > 0.22) {
+    } else if (playerCar.isDrifting && playerCar.driftIntensity > 0.16) {
       badge.classList.remove('hidden');
-      const pct = Math.round(playerCar.driftCharge * 100);
-      if (playerCar.driftCharge >= 0.68) {
+      const pct = Math.min(100, Math.round((playerCar.driftCharge / 2.5) * 100));
+      if (playerCar.driftCharge >= 1.85) {
+        badge.classList.add('boost-ultra');
+        badge.textContent = `🚀 ULTRA-BOOST BEREIT! (${pct}%)`;
+      } else if (playerCar.driftCharge >= 0.95) {
         badge.classList.add('boost-super');
-        badge.textContent = '💎 SUPER-BOOST BEREIT! (LOSLASSEN)';
-      } else if (playerCar.driftCharge >= 0.28) {
-        badge.textContent = `⚡ DRIFT-BOOST BEREIT (${pct}%)`;
+        badge.textContent = `⚡ SUPER-BOOST LÄDT (${pct}%)`;
+      } else if (playerCar.driftCharge >= 0.22) {
+        badge.textContent = `🔥 MINI-BOOST LÄDT (${pct}%)`;
       } else {
-        badge.textContent = `🔥 DRIFT LÄDT (${pct}%)`;
+        badge.textContent = `🔥 DRIFT LÄDT...`;
       }
     } else if (playerCar.activeBranchLabel) {
       badge.classList.remove('hidden');
