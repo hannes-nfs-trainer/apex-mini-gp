@@ -1958,6 +1958,12 @@ html, body {
   box-shadow: 0 0 18px rgba(249, 115, 22, 0.55);
 }
 
+.brake-circle.reversing {
+  background: rgba(245, 158, 11, 0.36);
+  border-color: rgba(253, 224, 71, 0.85);
+  color: #fef08a;
+}
+
 .gas-circle {
   width: 72px;
   height: 72px;
@@ -1966,6 +1972,7 @@ html, body {
 .gas-circle .pedal-svg {
   width: 28px;
   height: 28px;
+  transition: transform 0.22s ease;
 }
 
 .gas-circle.pressed {
@@ -1976,16 +1983,32 @@ html, body {
   box-shadow: 0 0 18px rgba(34, 197, 94, 0.38);
 }
 
+/* In Auto-Gas mode, the outer right circle cleanly transforms into an instant Reverse (∨) pedal! */
 .gas-circle.auto-active {
-  opacity: 0.34;
+  width: 64px;
+  height: 64px;
+  border-color: rgba(251, 191, 36, 0.34);
+  color: rgba(253, 230, 138, 0.85);
+}
+
+.gas-circle.auto-active .pedal-svg {
+  transform: rotate(180deg);
+}
+
+.gas-circle.auto-active.reversing {
+  background: rgba(245, 158, 11, 0.38);
+  border-color: rgba(253, 224, 71, 0.92);
+  color: #ffffff;
+  transform: scale(0.93);
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.48);
 }
 
 .auto-dot {
   display: none;
   position: absolute;
-  bottom: 10px;
-  width: 5px;
-  height: 5px;
+  top: 9px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: #4ade80;
   box-shadow: 0 0 6px #4ade80;

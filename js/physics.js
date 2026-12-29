@@ -391,13 +391,18 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     topSpeed *= track.offroadDrag;
   }
 
-  const rawThrottle = Math.max(0, Math.min(1, controls.throttle || 0));
-  const rawBrake = Math.max(0, Math.min(1, controls.brake || 0));
+  const wantReverse = Boolean(controls.reverse);
+  const rawThrottle = wantReverse ? 0 : Math.max(0, Math.min(1, controls.throttle || 0));
+  const rawBrake = wantReverse ? 1 : Math.max(0, Math.min(1, controls.brake || 0));
   const rawSteer = Math.max(-1, Math.min(1, controls.steer || 0));
 
-  // Progressive analog-feel input smoothing (silky & fluid on both Mac keyboard and iPhone touch!)
-  const thrRate = rawThrottle > car.smoothThrottle ? 11.5 : 15.0;
-  car.smoothThrottle += (rawThrottle - car.smoothThrottle) * Math.min(1, dt * thrRate);
+  // Cut residual throttle IMMEDIATELY when braking or reversing (prevents Auto-Gas from fighting reverse gear!)
+  if (rawBrake > 0.1 || wantReverse) {
+    car.smoothThrottle = 0;
+  } else {
+    const thrRate = rawThrottle > car.smoothThrottle ? 11.5 : 15.0;
+    car.smoothThrottle += (rawThrottle - car.smoothThrottle) * Math.min(1, dt * thrRate);
+  }
 
   const brkRate = rawBrake > car.smoothBrake ? 15.0 : 18.0;
   car.smoothBrake += (rawBrake - car.smoothBrake) * Math.min(1, dt * brkRate);
@@ -475,8 +480,18 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     fwdSpeed += accelPower * throttle * torque * dt;
   }
 
-  if (brake > 0.01) {
-    if (fwdSpeed > 0.6) {
+  if (wantReverse) {
+    // Dedicated instant Reverse (Auto-Gas right circle ∨): brakes quickly if rolling forward, then reverses strongly!
+    if (fwdSpeed > 2.5) {
+      const baseBrake = PHYSICS.brakeDecel * (upg ? upg.brakeMul : 1.0);
+      fwdSpeed = Math.max(0, fwdSpeed - baseBrake * dt);
+    } else {
+      fwdSpeed -= PHYSICS.accel * 0.85 * dt;
+      if (fwdSpeed < -PHYSICS.reverseMax) fwdSpeed = -PHYSICS.reverseMax;
+    }
+    car.reverseHoldTimer = 0.35;
+  } else if (brake > 0.01) {
+    if (fwdSpeed > 2.2) {
       // Smooth, authoritative F1 carbon-ceramic braking (enhanced by Brakes upgrade & Downforce/Bias setup!)
       const baseBrake = PHYSICS.brakeDecel * (upg ? upg.brakeMul : 1.0);
       const wetBrakePenalty = 1 - wetness * (compound.id === 'wet' ? 0.06 : 0.24);
@@ -489,13 +504,13 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       if (fwdSpeed < 0) fwdSpeed = 0;
       car.reverseHoldTimer = 0;
     } else if (rawBrake > 0.1) {
-      // Brief 0.28s hold at standstill prevents accidental reverse gear during heavy hairpin braking!
+      // Short 0.15s hold when slow/stuck cleanly engages strong Reverse Gear (even on steep hills or against walls!)
       car.reverseHoldTimer = (car.reverseHoldTimer || 0) + dt;
-      if (car.reverseHoldTimer > 0.28) {
-        fwdSpeed -= PHYSICS.accel * 0.45 * brake * dt;
+      if (car.reverseHoldTimer > 0.15) {
+        fwdSpeed -= PHYSICS.accel * 0.80 * Math.max(0.6, brake) * dt;
         if (fwdSpeed < -PHYSICS.reverseMax) fwdSpeed = -PHYSICS.reverseMax;
       } else {
-        fwdSpeed = 0;
+        fwdSpeed = Math.max(0, fwdSpeed - PHYSICS.brakeDecel * dt);
       }
     }
   } else {
@@ -529,8 +544,8 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const absSpeed = Math.abs(fwdSpeed);
   const trailBrake = brake * Math.min(1, absSpeed / 20);
   let targetYawRate = 0;
-  if (absSpeed > 0.4) {
-    const speedFactor = Math.min(1, absSpeed / 10.5);
+  if (absSpeed > 0.35) {
+    const speedFactor = fwdSpeed < 0 ? Math.min(1, absSpeed / 5.2) : Math.min(1, absSpeed / 10.5);
     const speedNorm = Math.min(1.15, absSpeed / PHYSICS.maxSpeed);
     const highSpeedStability = 1 - Math.min(0.42, Math.pow(speedNorm, 1.35) * 0.42);
     const trailBrakeTurnBonus = 1 + PHYSICS.trailBrakeSteerBonus * (upg ? upg.trailBrakeSteerMul : 1.0) * trailBrake;

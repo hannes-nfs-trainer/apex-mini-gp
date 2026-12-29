@@ -600,7 +600,7 @@ class ApexMiniGP {
         // Launch Control timing needle during Race countdown (green zone = 0.62..0.84)
         if (this.sessionMode === 'race') {
           this.launchPos = 0.5 + 0.45 * Math.sin(this.countdownTimer * 3.55 - 1.15);
-          const pressedGas = this.ui.input.gas || this.ui.input.boost;
+          const pressedGas = this.ui.input.gas || this.ui.input.boost || (this.ui.autoGas && (this.ui.input.reverse || this.ui.input.brake));
           if (pressedGas && this.countdownTimer > 1.2 && this.launchPos >= 0.60 && this.launchPos <= 0.86) {
             this.launchLocked = 'perfect';
           }

@@ -28,7 +28,7 @@ export class UIController {
   constructor(callbacks) {
     this.cb = callbacks;
 
-    this.input = { left: false, right: false, gas: false, brake: false, drift: false, boost: false };
+    this.input = { left: false, right: false, gas: false, brake: false, reverse: false, drift: false, boost: false };
     this.keyState = { left: false, right: false, gas: false, brake: false, drift: false, boost: false };
     this.touchState = {
       steerPointerId: null,
@@ -44,6 +44,7 @@ export class UIController {
     this.autoGas = false;
     this.pitStopsEnabled = true;
     this.totalLaps = 10;
+    this.lastPlayerSpeed = 0;
     this.trackFilter = 'all';
     this.playMode = 'race'; // 'race' | 'timetrial'
     this._lastSaveData = null;
@@ -650,16 +651,23 @@ export class UIController {
 
   _syncInputState() {
     const touchBrakeDown = this.touchState.brakePointerId !== null;
-    const touchGasDown = this.touchState.gasPointerId !== null;
-    const dualPedalDrift = touchBrakeDown && touchGasDown && Math.abs(this.touchState.steerValue) > 0.25;
+    const touchOuterDown = this.touchState.gasPointerId !== null; // Gas when manual; Instant Reverse (∨) when Auto-Gas!
+    const touchReverseDown = this.autoGas && touchOuterDown;
+    const touchGasDown = !this.autoGas && touchOuterDown;
+    const isMovingFast = Math.abs(this.lastPlayerSpeed || 0) > 10;
+
+    // Only allow slide-up / dual-pedal drift when moving fast — when slow/stuck, Brake ALWAYS brakes & reverses cleanly!
+    const allowSlideDrift = this.touchState.brakeSlideDrift && isMovingFast;
+    const dualPedalDrift = !this.autoGas && touchBrakeDown && touchGasDown && isMovingFast && Math.abs(this.touchState.steerValue) > 0.25;
     const touchDrift =
-      this.touchState.brakeSlideDrift ||
+      allowSlideDrift ||
       dualPedalDrift ||
-      (this.touchState.tapDriftLatch && Math.abs(this.touchState.steerValue) > 0.24);
+      (this.touchState.tapDriftLatch && isMovingFast && Math.abs(this.touchState.steerValue) > 0.24);
 
     this.input.left = this.keyState.left || this.touchState.steerValue < -0.05;
     this.input.right = this.keyState.right || this.touchState.steerValue > 0.05;
-    this.input.brake = this.keyState.brake || (touchBrakeDown && !this.touchState.brakeSlideDrift && !dualPedalDrift);
+    this.input.brake = this.keyState.brake || (touchBrakeDown && !allowSlideDrift && !dualPedalDrift);
+    this.input.reverse = touchReverseDown;
     this.input.gas = this.keyState.gas || touchGasDown;
     this.input.drift = this.keyState.drift || touchDrift;
     this.input.boost = this.keyState.boost || this.touchState.boostPointerId !== null;
@@ -687,7 +695,8 @@ export class UIController {
     }
     if (this.els.touchBoostBtn) this.els.touchBoostBtn.classList.toggle('pressed', this.input.boost);
     if (this.els.touchGasBtn) {
-      this.els.touchGasBtn.classList.toggle('pressed', touchGasDown || (this.autoGas && !this.input.brake));
+      this.els.touchGasBtn.classList.toggle('pressed', touchOuterDown);
+      this.els.touchGasBtn.classList.toggle('reversing', touchReverseDown);
     }
   }
 
@@ -703,12 +712,21 @@ export class UIController {
     }
 
     const touchBrakeDown = this.touchState.brakePointerId !== null;
-    const touchGasDown = this.touchState.gasPointerId !== null;
-    const dualPedalDrift = touchBrakeDown && touchGasDown && Math.abs(steer) > 0.25;
+    const touchOuterDown = this.touchState.gasPointerId !== null;
+    const touchReverseDown = this.autoGas && touchOuterDown;
+    const touchGasDown = !this.autoGas && touchOuterDown;
+    const isMovingFast = Math.abs(this.lastPlayerSpeed || 0) > 10;
+    const allowSlideDrift = this.touchState.brakeSlideDrift && isMovingFast;
+    const dualPedalDrift = !this.autoGas && touchBrakeDown && touchGasDown && isMovingFast && Math.abs(steer) > 0.25;
 
     let brake = 0;
     let throttle = 0;
-    if (this.touchState.brakeSlideDrift || dualPedalDrift) {
+    let reverse = false;
+    if (touchReverseDown) {
+      reverse = true;
+      brake = 1;
+      throttle = 0;
+    } else if (allowSlideDrift || dualPedalDrift) {
       // Smooth power-slide drift without killing speed!
       brake = 0.14;
       throttle = 0.92;
@@ -716,7 +734,7 @@ export class UIController {
       brake = this.input.brake ? 1 : 0;
       throttle = brake > 0 ? 0 : (this.autoGas || this.input.gas) ? 1 : 0;
     }
-    return { throttle, brake, steer, isAnalogSteer, drift: this.input.drift, boost: this.input.boost };
+    return { throttle, brake, reverse, steer, isAnalogSteer, drift: this.input.drift, boost: this.input.boost };
   }
 
   _canAffordAnyUpgrade(saveData) {
@@ -1103,6 +1121,12 @@ export class UIController {
   }
 
   updateHUD(playerCar, cars, track, renderer, extras = {}) {
+    if (playerCar) {
+      this.lastPlayerSpeed = playerCar.speed || 0;
+      if (this.els.touchBrakeBtn) {
+        this.els.touchBrakeBtn.classList.toggle('reversing', (playerCar.speed || 0) < -0.6);
+      }
+    }
     const mode = extras.sessionMode || 'race'; // 'race' | 'timetrial' | 'qualifying'
     const weather = extras.weather || null;
     const ghostData = extras.ghostData || null;
