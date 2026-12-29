@@ -24,7 +24,10 @@ import { ChampionshipManager } from './championship.js';
 import { UIController } from './ui.js';
 
 // On localhost (Mac dev/testing), unregister any old SW so fresh edits always load immediately.
-// On LAN IP / HTTPS (iPhone PWA), register the Network-First Service Worker for offline play.
+// On HTTPS / iPhone PWA, register the Service Worker and auto-apply updates cleanly in the menu!
+let swUpdatePending = false;
+let activeAppRef = null;
+
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   if (isLocal) {
@@ -32,7 +35,24 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       regs.forEach((r) => r.unregister());
     }).catch(() => {});
   } else {
-    navigator.serviceWorker.register('./sw.js').then((reg) => reg.update()).catch(() => {});
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      if (!activeAppRef || activeAppRef.state === 'menu') {
+        reloaded = true;
+        window.location.reload();
+      } else {
+        swUpdatePending = true;
+      }
+    });
+
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) reg.update().catch(() => {});
+      });
+    }).catch(() => {});
   }
 }
 
@@ -529,6 +549,10 @@ class ApexMiniGP {
   }
 
   returnToMenu() {
+    if (swUpdatePending) {
+      window.location.reload();
+      return;
+    }
     this.state = 'menu';
     this.audio.setRacingActive(false);
     this.ui.clearInputs();
@@ -833,5 +857,5 @@ class ApexMiniGP {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  new ApexMiniGP();
+  activeAppRef = new ApexMiniGP();
 });
