@@ -1,20 +1,24 @@
-// Authentic Formula 1 Procedural Soundscape (Web Audio API, zero external files, iOS Safari safe)
+// APEX MINI GP – Hans Zimmer Style Cinematic Procedural Sound Engine (Web Audio API, 0 external files, iOS Safari safe)
 // Features:
-// - Warm 8-speed F1 Power Unit + subtle MGU-K/turbo whine + seamless upshift cuts & downshift blips
-// - Real Doppler-shifted nearby rival F1 cars flying past!
-// - Iconic FIA 5-light start sequence + grid engine swell
-// - F1 Team Radio chirp ("bee-boop!") on strategic alerts & pit calls
-// - Authentic Pit Limiter stutter + speed-synced F1 pneumatic wheel-gun symphony
-// - Tactile Kerb rumble ("brrrt") + soft tire slide + ERS/DRS Boost whoosh + Grandstand Crowd Cheer!
+// - Lush procedural Concert-Hall Reverb (AIR Studios style warm dark tail)
+// - Adaptive Hans Zimmer D-Minor Score: breathing low cello/organ chords (Dm -> Bb -> F -> C),
+//   driving 16th-note ostinato pulse & deep cinematic Taiko heartbeat synced dynamically to race pace!
+// - Ultra-smooth velvet kinetic sub-pulse & aero wind (ZERO harsh buzzing sawtooth engine noise!)
+// - Silky-smooth progressive tire squeal ("Auto-Quietschen"): fades in & out smoothly past a cornering lean/roll
+//   threshold using resonant singing rubber harmonics + soft asphalt scrub (and wet hydro-spray in rain).
+// - Cinematic Zimmer brass/string blooms for 5-light start, DRS/Boost swells, fastest laps & finish!
 
-function makeSoftClipCurve(drive = 1.5) {
-  const n = 256;
-  const curve = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = (i * 2) / n - 1;
-    curve[i] = Math.tanh(x * drive);
-  }
-  return curve;
+// D Minor Zimmer progression: Dm -> Bb -> F -> C (frequencies in Hz)
+const ZIMMER_CHORDS = [
+  { bass: 73.42, fifth: 110.00, mid: 146.83, top: 174.61, arp: [146.83, 220.00, 293.66, 349.23, 220.00, 293.66, 329.63, 220.00] }, // Dm
+  { bass: 58.27, fifth: 87.31,  mid: 116.54, top: 146.83, arp: [116.54, 174.61, 233.08, 293.66, 174.61, 233.08, 261.63, 174.61] }, // Bb
+  { bass: 87.31, fifth: 130.81, mid: 174.61, top: 220.00, arp: [174.61, 261.63, 349.23, 440.00, 261.63, 349.23, 392.00, 261.63] }, // F
+  { bass: 65.41, fifth: 98.00,  mid: 130.81, top: 164.81, arp: [130.81, 196.00, 261.63, 329.63, 196.00, 261.63, 293.66, 220.00] }  // C -> A tension
+];
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-5, edge1 - edge0)));
+  return t * t * (3 - 2 * t);
 }
 
 export class SoundEngine {
@@ -22,27 +26,43 @@ export class SoundEngine {
     this.enabled = initialEnabled;
     this.ctx = null;
     this.masterGain = null;
+    this.dryBus = null;
+    this.reverbSend = null;
+    this.reverbNode = null;
 
-    // Player F1 Power Unit layers
-    this.engineGain = null;
-    this.subOsc = null;
-    this.coreOsc = null;
-    this.harmOsc = null;
-    this.mguOsc = null;
-    this.mguGain = null;
-    this.exhaustFilter = null;
+    // Hans Zimmer continuous orchestral pad layers
+    this.scoreGain = null;
+    this.padFilter = null;
+    this.padOscBass = null;
+    this.padOscFifth = null;
+    this.padOscMid = null;
+    this.padOscTop = null;
+    this.padLfo = null;
 
-    // Doppler rival F1 car layer
-    this.rivalGain = null;
-    this.rivalOsc1 = null;
-    this.rivalOsc2 = null;
-    this.rivalFilter = null;
+    // Subtle velvet kinetic car bed (NO harsh sawtooth!)
+    this.motionGain = null;
+    this.motionFilter = null;
+    this.motionSubOsc = null;
+    this.motionBodyOsc = null;
 
-    // Aero wind, soft tire slide, kerb rumble & crowd ambience
+    // Aerodynamic wind & Doppler passing whoosh
     this.airGain = null;
     this.airFilter = null;
-    this.skidGain = null;
-    this.skidFilter = null;
+    this.rivalAirGain = null;
+    this.rivalAirFilter = null;
+
+    // Silky singing tire squeal ("schönes Auto-Quietschen") + velvet tarmac scrub
+    this.squealGain = null;
+    this.squealOscA = null;
+    this.squealOscB = null;
+    this.squealLfo = null;
+    this.squealFilter = null;
+    this.scrubGain = null;
+    this.scrubFilter = null;
+    this.wetSprayGain = null;
+    this.wetSprayFilter = null;
+
+    // Tactile track surfaces & atmosphere
     this.offroadGain = null;
     this.kerbGain = null;
     this.kerbOsc = null;
@@ -55,15 +75,19 @@ export class SoundEngine {
     this.racingActive = false;
     this.countdownActive = false;
 
-    // Dynamic 8-gear F1 gearbox state
-    this.currentGear = 1;
-    this.shiftCutTimer = 0;
-    this.blipTimer = 0;
-    this.smoothRpm = 0;
-    this.prevThrottle = 0;
-    this.wastegateCooldown = 0;
+    // Musical & smooth envelope runtime state
     this.lastUpdateTime = 0;
+    this.currentGear = 1;
+    this.smoothSpeedFrac = 0;
+    this.smoothSquealEnv = 0;
+    this.smoothScrubEnv = 0;
+    this.smoothSprayEnv = 0;
+    this.scoreTime = 0;
+    this.chordIndex = 0;
+    this.ostinatoAccum = 0;
+    this.ostinatoStep = 0;
     this.crowdCheerLevel = 0;
+    this.backfireArmed = true;
   }
 
   unlock() {
@@ -79,28 +103,43 @@ export class SoundEngine {
     try {
       this.ctx = new AudioCtx();
 
-      // Gentle master compressor keeps mix clear, rich & distortion-free on MacBook & iPhone speakers
+      // Mastering dynamics keeps orchestral swells & tire harmonics lush and clean on iPhone 13 mini speakers
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -12;
-      comp.knee.value = 16;
-      comp.ratio.value = 3.5;
-      comp.attack.value = 0.008;
-      comp.release.value = 0.14;
+      comp.threshold.value = -14;
+      comp.knee.value = 18;
+      comp.ratio.value = 3.2;
+      comp.attack.value = 0.012;
+      comp.release.value = 0.18;
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.enabled ? 0.62 : 0;
+      this.masterGain.gain.value = this.enabled ? 0.68 : 0;
       this.masterGain.connect(comp);
       comp.connect(this.ctx.destination);
 
-      // Silent 1-sample buffer kick ensures Safari / WebKit hardware audio wakes immediately
+      this.dryBus = this.ctx.createGain();
+      this.dryBus.gain.value = 1.0;
+      this.dryBus.connect(this.masterGain);
+
+      // Procedural Concert-Hall Reverb (warm dark decay inspired by AIR Studios)
+      this.reverbNode = this.ctx.createConvolver();
+      this.reverbNode.buffer = this._createCinematicReverbIR(2.1, 2.8);
+      const revReturn = this.ctx.createGain();
+      revReturn.gain.value = 0.36;
+      this.reverbSend = this.ctx.createGain();
+      this.reverbSend.gain.value = 1.0;
+      this.reverbSend.connect(this.reverbNode);
+      this.reverbNode.connect(revReturn);
+      revReturn.connect(this.masterGain);
+
+      // Silent 1-sample kick wakes Safari / WebKit hardware audio cleanly
       const kick = this.ctx.createBufferSource();
       kick.buffer = this.ctx.createBuffer(1, 1, 22050);
       kick.connect(this.ctx.destination);
       kick.start(0);
 
-      // Warm pink noise buffer (2 seconds seamless loop)
+      // Velvety pink noise buffer (2.5s seamless loop)
       const sr = this.ctx.sampleRate;
-      const len = sr * 2.0;
+      const len = Math.floor(sr * 2.5);
       this.noiseBuffer = this.ctx.createBuffer(1, len, sr);
       const data = this.noiseBuffer.getChannelData(0);
       let b0 = 0, b1 = 0, b2 = 0;
@@ -109,12 +148,13 @@ export class SoundEngine {
         b0 = 0.997 * b0 + w * 0.029;
         b1 = 0.985 * b1 + w * 0.032;
         b2 = 0.950 * b2 + w * 0.048;
-        data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + w * 0.10) * 1.9));
+        data[i] = Math.max(-1, Math.min(1, (b0 + b1 + b2 + w * 0.06) * 1.8));
       }
 
-      this._setupPlayerF1Unit();
-      this._setupDopplerRivalLayer();
-      this._setupTrackAndCrowdLayers();
+      this._setupZimmerScoreLayer();
+      this._setupVelvetMotionLayer();
+      this._setupSilkyTireSquealLayer();
+      this._setupAtmosphereLayers();
 
       if (this.ctx.state !== 'running') {
         this.ctx.resume().catch(() => {});
@@ -125,202 +165,300 @@ export class SoundEngine {
     }
   }
 
-  resumeIfNeeded() {
-    if (this.ctx && this.ctx.state !== 'running') {
-      this.ctx.resume().catch(() => {});
+  _createCinematicReverbIR(durationSec = 2.1, decayPow = 2.8) {
+    const sr = this.ctx.sampleRate;
+    const length = Math.floor(sr * durationSec);
+    const ir = this.ctx.createBuffer(2, length, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const buf = ir.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / length;
+        // Soft pre-delay bloom + exponential warm dark decay (no harsh metallic ring)
+        const env = Math.min(1, i / (sr * 0.022)) * Math.pow(1 - t, decayPow);
+        const white = Math.random() * 2 - 1;
+        // Progressively darker tail (simulates orchestral hall absorption)
+        const alpha = 0.24 - t * 0.16;
+        lp += alpha * (white - lp);
+        buf[i] = lp * env * 0.85;
+      }
     }
+    return ir;
   }
 
-  _setupPlayerF1Unit() {
-    const shaper = this.ctx.createWaveShaper();
-    shaper.curve = makeSoftClipCurve(1.4);
-    shaper.oversample = '2x';
+  _setupZimmerScoreLayer() {
+    this.padFilter = this.ctx.createBiquadFilter();
+    this.padFilter.type = 'lowpass';
+    this.padFilter.frequency.value = 320;
+    this.padFilter.Q.value = 0.9;
 
-    // Warm F1 exhaust body filter (clear on MacBook & iPhone speakers without harsh buzz)
-    this.exhaustFilter = this.ctx.createBiquadFilter();
-    this.exhaustFilter.type = 'lowpass';
-    this.exhaustFilter.frequency.value = 520;
-    this.exhaustFilter.Q.value = 1.8;
+    this.scoreGain = this.ctx.createGain();
+    this.scoreGain.gain.value = 0;
 
-    // Gentle high-shelf taming keeps the F1 sound refined yet clearly present
-    const silkShelf = this.ctx.createBiquadFilter();
-    silkShelf.type = 'highshelf';
-    silkShelf.frequency.value = 2100;
-    silkShelf.gain.value = -4.2;
+    // 4-voice warm cinematic cello/organ choir (pure sine & triangle — zero harsh buzz!)
+    const chord = ZIMMER_CHORDS[0];
+    const makePadVoice = (type, freq, detuneCents, gainVal) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = freq;
+      osc.detune.value = detuneCents;
+      const g = this.ctx.createGain();
+      g.gain.value = gainVal;
+      osc.connect(g);
+      g.connect(this.padFilter);
+      osc.start();
+      return osc;
+    };
 
-    this.engineGain = this.ctx.createGain();
-    this.engineGain.gain.value = 0;
+    this.padOscBass = makePadVoice('sine', chord.bass, 0, 0.42);
+    this.padOscFifth = makePadVoice('triangle', chord.fifth, -4, 0.24);
+    this.padOscMid = makePadVoice('triangle', chord.mid, 5, 0.22);
+    this.padOscTop = makePadVoice('sine', chord.top, -3, 0.14);
 
-    // 1) Low crankshaft rumble
-    this.subOsc = this.ctx.createOscillator();
-    this.subOsc.type = 'sine';
-    this.subOsc.frequency.value = 65;
+    // Slow organic orchestral breathing LFO on pad filter
+    this.padLfo = this.ctx.createOscillator();
+    this.padLfo.type = 'sine';
+    this.padLfo.frequency.value = 0.18;
+    const lfoGain = this.ctx.createGain();
+    lfoGain.gain.value = 38;
+    this.padLfo.connect(lfoGain);
+    lfoGain.connect(this.padFilter.frequency);
+    this.padLfo.start();
+
+    this.padFilter.connect(this.scoreGain);
+    this.scoreGain.connect(this.dryBus);
+    this.scoreGain.connect(this.reverbSend);
+  }
+
+  _setupVelvetMotionLayer() {
+    // Deep, whisper-clean kinetic pulse (replaces irritating buzzy motor!)
+    this.motionFilter = this.ctx.createBiquadFilter();
+    this.motionFilter.type = 'lowpass';
+    this.motionFilter.frequency.value = 220;
+    this.motionFilter.Q.value = 0.7;
+
+    this.motionGain = this.ctx.createGain();
+    this.motionGain.gain.value = 0;
+
+    this.motionSubOsc = this.ctx.createOscillator();
+    this.motionSubOsc.type = 'sine';
+    this.motionSubOsc.frequency.value = 54;
     const subG = this.ctx.createGain();
-    subG.gain.value = 0.34;
+    subG.gain.value = 0.58;
 
-    // 2) F1 V6/V10 main firing order tone
-    this.coreOsc = this.ctx.createOscillator();
-    this.coreOsc.type = 'triangle';
-    this.coreOsc.frequency.value = 130;
-    const coreG = this.ctx.createGain();
-    coreG.gain.value = 0.42;
+    this.motionBodyOsc = this.ctx.createOscillator();
+    this.motionBodyOsc.type = 'triangle';
+    this.motionBodyOsc.frequency.value = 108;
+    const bodyG = this.ctx.createGain();
+    bodyG.gain.value = 0.24;
 
-    // 3) Characteristic F1 harmonic exhaust song
-    this.harmOsc = this.ctx.createOscillator();
-    this.harmOsc.type = 'sawtooth';
-    this.harmOsc.frequency.value = 260;
-    const harmG = this.ctx.createGain();
-    harmG.gain.value = 0.24;
+    this.motionSubOsc.connect(subG);
+    this.motionBodyOsc.connect(bodyG);
+    subG.connect(this.motionFilter);
+    bodyG.connect(this.motionFilter);
+    this.motionFilter.connect(this.motionGain);
+    this.motionGain.connect(this.dryBus);
 
-    this.subOsc.connect(subG);
-    this.coreOsc.connect(coreG);
-    this.harmOsc.connect(harmG);
-    subG.connect(shaper);
-    coreG.connect(shaper);
-    harmG.connect(shaper);
+    this.motionSubOsc.start();
+    this.motionBodyOsc.start();
 
-    shaper.connect(this.exhaustFilter);
-    this.exhaustFilter.connect(silkShelf);
-    silkShelf.connect(this.engineGain);
-    this.engineGain.connect(this.masterGain);
-
-    // 4) Subtle modern F1 MGU-K / Hybrid Turbo whine (very soft, silky!)
-    this.mguOsc = this.ctx.createOscillator();
-    this.mguOsc.type = 'sine';
-    this.mguOsc.frequency.value = 520;
-    this.mguGain = this.ctx.createGain();
-    this.mguGain.gain.value = 0;
-    this.mguOsc.connect(this.mguGain);
-    this.mguGain.connect(this.masterGain);
-
-    this.subOsc.start();
-    this.coreOsc.start();
-    this.harmOsc.start();
-    this.mguOsc.start();
-  }
-
-  _setupDopplerRivalLayer() {
-    // Nearby AI F1 cars flying past with real Doppler pitch shift!
-    this.rivalFilter = this.ctx.createBiquadFilter();
-    this.rivalFilter.type = 'bandpass';
-    this.rivalFilter.frequency.value = 440;
-    this.rivalFilter.Q.value = 1.6;
-
-    this.rivalGain = this.ctx.createGain();
-    this.rivalGain.gain.value = 0;
-
-    this.rivalOsc1 = this.ctx.createOscillator();
-    this.rivalOsc1.type = 'sawtooth';
-    this.rivalOsc1.frequency.value = 160;
-
-    this.rivalOsc2 = this.ctx.createOscillator();
-    this.rivalOsc2.type = 'triangle';
-    this.rivalOsc2.frequency.value = 240;
-
-    const r1g = this.ctx.createGain();
-    r1g.gain.value = 0.4;
-    const r2g = this.ctx.createGain();
-    r2g.gain.value = 0.6;
-
-    this.rivalOsc1.connect(r1g);
-    this.rivalOsc2.connect(r2g);
-    r1g.connect(this.rivalFilter);
-    r2g.connect(this.rivalFilter);
-    this.rivalFilter.connect(this.rivalGain);
-    this.rivalGain.connect(this.masterGain);
-
-    this.rivalOsc1.start();
-    this.rivalOsc2.start();
-  }
-
-  _setupTrackAndCrowdLayers() {
-    // 1) Aero wind & slipstream rush
+    // Silky aero wind flow (gives pure speed & slipstream rush)
     const airSrc = this.ctx.createBufferSource();
     airSrc.buffer = this.noiseBuffer;
     airSrc.loop = true;
     this.airFilter = this.ctx.createBiquadFilter();
     this.airFilter.type = 'bandpass';
-    this.airFilter.frequency.value = 520;
-    this.airFilter.Q.value = 0.85;
+    this.airFilter.frequency.value = 420;
+    this.airFilter.Q.value = 0.75;
     this.airGain = this.ctx.createGain();
     this.airGain.gain.value = 0;
     airSrc.connect(this.airFilter);
     this.airFilter.connect(this.airGain);
-    this.airGain.connect(this.masterGain);
+    this.airGain.connect(this.dryBus);
     airSrc.start();
 
-    // 2) Warm rubber tire slide / drift scrub
-    const skidSrc = this.ctx.createBufferSource();
-    skidSrc.buffer = this.noiseBuffer;
-    skidSrc.loop = true;
-    this.skidFilter = this.ctx.createBiquadFilter();
-    this.skidFilter.type = 'bandpass';
-    this.skidFilter.frequency.value = 720;
-    this.skidFilter.Q.value = 2.2;
-    this.skidGain = this.ctx.createGain();
-    this.skidGain.gain.value = 0;
-    skidSrc.connect(this.skidFilter);
-    this.skidFilter.connect(this.skidGain);
-    this.skidGain.connect(this.masterGain);
-    skidSrc.start();
+    // Passing rival cinematic aero Doppler whoosh (no buzzy oscillators!)
+    const rivalSrc = this.ctx.createBufferSource();
+    rivalSrc.buffer = this.noiseBuffer;
+    rivalSrc.loop = true;
+    this.rivalAirFilter = this.ctx.createBiquadFilter();
+    this.rivalAirFilter.type = 'bandpass';
+    this.rivalAirFilter.frequency.value = 520;
+    this.rivalAirFilter.Q.value = 1.4;
+    this.rivalAirGain = this.ctx.createGain();
+    this.rivalAirGain.gain.value = 0;
+    rivalSrc.connect(this.rivalAirFilter);
+    this.rivalAirFilter.connect(this.rivalAirGain);
+    this.rivalAirGain.connect(this.dryBus);
+    this.rivalAirGain.connect(this.reverbSend);
+    rivalSrc.start();
+  }
 
-    // 3) Off-road gravel/sand/grass sound
+  _setupSilkyTireSquealLayer() {
+    // 1) Singing performance rubber resonance ("schönes Auto-Quietschen")
+    // Two warm pure sine formants (fundamental + musical fifth harmonic) with gentle organic stick-slip vibrato!
+    this.squealFilter = this.ctx.createBiquadFilter();
+    this.squealFilter.type = 'bandpass';
+    this.squealFilter.frequency.value = 880;
+    this.squealFilter.Q.value = 2.8;
+
+    const squealSilkCap = this.ctx.createBiquadFilter();
+    squealSilkCap.type = 'lowpass';
+    squealSilkCap.frequency.value = 1950;
+    squealSilkCap.Q.value = 0.6;
+
+    this.squealGain = this.ctx.createGain();
+    this.squealGain.gain.value = 0;
+
+    this.squealOscA = this.ctx.createOscillator();
+    this.squealOscA.type = 'sine';
+    this.squealOscA.frequency.value = 820;
+    const sqAGain = this.ctx.createGain();
+    sqAGain.gain.value = 0.72;
+
+    this.squealOscB = this.ctx.createOscillator();
+    this.squealOscB.type = 'sine';
+    this.squealOscB.frequency.value = 1226;
+    const sqBGain = this.ctx.createGain();
+    sqBGain.gain.value = 0.24;
+
+    // Gentle stick-slip vibrato gives real rubber texture instead of a static synth tone
+    this.squealLfo = this.ctx.createOscillator();
+    this.squealLfo.type = 'sine';
+    this.squealLfo.frequency.value = 6.2;
+    const lfoDepthA = this.ctx.createGain();
+    lfoDepthA.gain.value = 16;
+    const lfoDepthB = this.ctx.createGain();
+    lfoDepthB.gain.value = 24;
+    this.squealLfo.connect(lfoDepthA);
+    this.squealLfo.connect(lfoDepthB);
+    lfoDepthA.connect(this.squealOscA.frequency);
+    lfoDepthB.connect(this.squealOscB.frequency);
+
+    // Subtle filtered pink noise blended into the rubber resonance so it feels physical on hot tarmac
+    const squealTexSrc = this.ctx.createBufferSource();
+    squealTexSrc.buffer = this.noiseBuffer;
+    squealTexSrc.loop = true;
+    const squealTexGain = this.ctx.createGain();
+    squealTexGain.gain.value = 0.26;
+    squealTexSrc.connect(squealTexGain);
+    squealTexGain.connect(this.squealFilter);
+
+    this.squealOscA.connect(sqAGain);
+    this.squealOscB.connect(sqBGain);
+    sqAGain.connect(this.squealFilter);
+    sqBGain.connect(this.squealFilter);
+    this.squealFilter.connect(squealSilkCap);
+    squealSilkCap.connect(this.squealGain);
+    this.squealGain.connect(this.dryBus);
+
+    // Small tasteful reverb send so cornering tire squeal blooms cinematically into the track space!
+    const squealRevTap = this.ctx.createGain();
+    squealRevTap.gain.value = 0.35;
+    this.squealGain.connect(squealRevTap);
+    squealRevTap.connect(this.reverbSend);
+
+    this.squealOscA.start();
+    this.squealOscB.start();
+    this.squealLfo.start();
+    squealTexSrc.start();
+
+    // 2) Velvet low-mid tarmac scrub bed for deeper drifts (warm, never hiss!)
+    const scrubSrc = this.ctx.createBufferSource();
+    scrubSrc.buffer = this.noiseBuffer;
+    scrubSrc.loop = true;
+    this.scrubFilter = this.ctx.createBiquadFilter();
+    this.scrubFilter.type = 'bandpass';
+    this.scrubFilter.frequency.value = 460;
+    this.scrubFilter.Q.value = 1.1;
+    this.scrubGain = this.ctx.createGain();
+    this.scrubGain.gain.value = 0;
+    scrubSrc.connect(this.scrubFilter);
+    this.scrubFilter.connect(this.scrubGain);
+    this.scrubGain.connect(this.dryBus);
+    scrubSrc.start();
+
+    // 3) Wet asphalt hydro-spray crossfade when cornering/drifting in rain
+    const spraySrc = this.ctx.createBufferSource();
+    spraySrc.buffer = this.noiseBuffer;
+    spraySrc.loop = true;
+    this.wetSprayFilter = this.ctx.createBiquadFilter();
+    this.wetSprayFilter.type = 'bandpass';
+    this.wetSprayFilter.frequency.value = 1450;
+    this.wetSprayFilter.Q.value = 0.75;
+    this.wetSprayGain = this.ctx.createGain();
+    this.wetSprayGain.gain.value = 0;
+    spraySrc.connect(this.wetSprayFilter);
+    this.wetSprayFilter.connect(this.wetSprayGain);
+    this.wetSprayGain.connect(this.dryBus);
+    spraySrc.start();
+  }
+
+  _setupAtmosphereLayers() {
+    // Off-road soft gravel/sand rumble
     const offSrc = this.ctx.createBufferSource();
     offSrc.buffer = this.noiseBuffer;
     offSrc.loop = true;
     const offFilter = this.ctx.createBiquadFilter();
     offFilter.type = 'lowpass';
-    offFilter.frequency.value = 210;
+    offFilter.frequency.value = 190;
     this.offroadGain = this.ctx.createGain();
     this.offroadGain.gain.value = 0;
     offSrc.connect(offFilter);
     offFilter.connect(this.offroadGain);
-    this.offroadGain.connect(this.masterGain);
+    this.offroadGain.connect(this.dryBus);
     offSrc.start();
 
-    // 4) Authentic F1 Kerb rattle ("brrrt" serrated curb ribs!)
+    // Soft tactile kerb rumble (warm sine/triangle rib vibration instead of harsh square wave)
     this.kerbOsc = this.ctx.createOscillator();
-    this.kerbOsc.type = 'square';
-    this.kerbOsc.frequency.value = 38;
+    this.kerbOsc.type = 'triangle';
+    this.kerbOsc.frequency.value = 42;
     const kerbFilter = this.ctx.createBiquadFilter();
     kerbFilter.type = 'lowpass';
-    kerbFilter.frequency.value = 140;
+    kerbFilter.frequency.value = 120;
     this.kerbGain = this.ctx.createGain();
     this.kerbGain.gain.value = 0;
     this.kerbOsc.connect(kerbFilter);
     kerbFilter.connect(this.kerbGain);
-    this.kerbGain.connect(this.masterGain);
+    this.kerbGain.connect(this.dryBus);
     this.kerbOsc.start();
 
-    // 5) F1 Grandstand crowd ambience & celebratory roar!
+    // Distant warm stadium swell
     const crowdSrc = this.ctx.createBufferSource();
     crowdSrc.buffer = this.noiseBuffer;
     crowdSrc.loop = true;
     this.crowdFilter = this.ctx.createBiquadFilter();
     this.crowdFilter.type = 'bandpass';
-    this.crowdFilter.frequency.value = 680;
+    this.crowdFilter.frequency.value = 620;
     this.crowdFilter.Q.value = 0.7;
     this.crowdGain = this.ctx.createGain();
     this.crowdGain.gain.value = 0;
     crowdSrc.connect(this.crowdFilter);
     this.crowdFilter.connect(this.crowdGain);
-    this.crowdGain.connect(this.masterGain);
+    this.crowdGain.connect(this.dryBus);
+    this.crowdGain.connect(this.reverbSend);
     crowdSrc.start();
 
-    // 6) Soft dynamic rain shower ambience (gated smoothly by weather.wetness!)
+    // Soft cinematic rain patter
     const rainSrc = this.ctx.createBufferSource();
     rainSrc.buffer = this.noiseBuffer;
     rainSrc.loop = true;
     const rainFilter = this.ctx.createBiquadFilter();
     rainFilter.type = 'bandpass';
-    rainFilter.frequency.value = 1850;
+    rainFilter.frequency.value = 1750;
     rainFilter.Q.value = 0.65;
     this.rainGain = this.ctx.createGain();
     this.rainGain.gain.value = 0;
     rainSrc.connect(rainFilter);
     rainFilter.connect(this.rainGain);
-    this.rainGain.connect(this.masterGain);
+    this.rainGain.connect(this.dryBus);
     rainSrc.start();
+  }
+
+  resumeIfNeeded() {
+    if (this.ctx && this.ctx.state !== 'running') {
+      this.ctx.resume().catch(() => {});
+    }
   }
 
   setEnabled(enabled, withFeedback = false) {
@@ -330,7 +468,7 @@ export class SoundEngine {
       if (enabled && this.ctx.state !== 'running') {
         this.ctx.resume().catch(() => {});
       }
-      this.masterGain.gain.setTargetAtTime(enabled ? 0.62 : 0, this.ctx.currentTime, 0.04);
+      this.masterGain.gain.setTargetAtTime(enabled ? 0.68 : 0, this.ctx.currentTime, 0.06);
       if (enabled && withFeedback) {
         this.playRadioBeep();
       }
@@ -339,38 +477,95 @@ export class SoundEngine {
 
   setRacingActive(active) {
     this.racingActive = active;
-    if (!active) {
-      this.countdownActive = false;
-      if (this.ctx && this.engineGain) {
-        const now = this.ctx.currentTime;
-        this.engineGain.gain.setTargetAtTime(0, now, 0.08);
-        this.mguGain.gain.setTargetAtTime(0, now, 0.06);
-        this.rivalGain.gain.setTargetAtTime(0, now, 0.08);
-        this.airGain.gain.setTargetAtTime(0, now, 0.08);
-        this.skidGain.gain.setTargetAtTime(0, now, 0.06);
-        this.offroadGain.gain.setTargetAtTime(0, now, 0.06);
-        this.kerbGain.gain.setTargetAtTime(0, now, 0.05);
-        this.crowdGain.gain.setTargetAtTime(0, now, 0.12);
-        if (this.rainGain) this.rainGain.gain.setTargetAtTime(0, now, 0.15);
-      }
+    if (active) {
+      this.lastUpdateTime = this.ctx ? this.ctx.currentTime : 0;
+      return;
+    }
+    this.countdownActive = false;
+    this.smoothSquealEnv = 0;
+    this.smoothScrubEnv = 0;
+    this.smoothSprayEnv = 0;
+    if (this.ctx && this.scoreGain) {
+      const now = this.ctx.currentTime;
+      this.scoreGain.gain.setTargetAtTime(0, now, 0.22);
+      this.motionGain.gain.setTargetAtTime(0, now, 0.12);
+      this.airGain.gain.setTargetAtTime(0, now, 0.12);
+      this.rivalAirGain.gain.setTargetAtTime(0, now, 0.10);
+      this.squealGain.gain.setTargetAtTime(0, now, 0.14);
+      this.scrubGain.gain.setTargetAtTime(0, now, 0.14);
+      this.wetSprayGain.gain.setTargetAtTime(0, now, 0.14);
+      this.offroadGain.gain.setTargetAtTime(0, now, 0.10);
+      this.kerbGain.gain.setTargetAtTime(0, now, 0.08);
+      this.crowdGain.gain.setTargetAtTime(0, now, 0.18);
+      if (this.rainGain) this.rainGain.gain.setTargetAtTime(0, now, 0.20);
     }
   }
 
   /**
-   * Subtle revving F1 starting grid tension during the 5-red-light countdown!
+   * Hans Zimmer pre-start tension: rising deep cello pedal + warm harmonic suspense
    */
   updateCountdownGrid(litLights) {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     this.countdownActive = true;
     const now = this.ctx.currentTime;
-    const revHz = 95 + litLights * 14 + Math.sin(now * 16) * 4.0;
-    this.subOsc.frequency.setTargetAtTime(revHz * 0.5, now, 0.05);
-    this.coreOsc.frequency.setTargetAtTime(revHz, now, 0.05);
-    this.harmOsc.frequency.setTargetAtTime(revHz * 1.99, now, 0.05);
-    this.exhaustFilter.frequency.setTargetAtTime(460 + litLights * 95, now, 0.06);
-    this.engineGain.gain.setTargetAtTime(0.16 + litLights * 0.022, now, 0.06);
-    this.crowdGain.gain.setTargetAtTime(0.055 + litLights * 0.012, now, 0.1);
+    const c = ZIMMER_CHORDS[0];
+    this.padOscBass.frequency.setTargetAtTime(c.bass, now, 0.25);
+    this.padOscFifth.frequency.setTargetAtTime(c.fifth, now, 0.25);
+    this.padOscMid.frequency.setTargetAtTime(c.mid, now, 0.25);
+    this.padOscTop.frequency.setTargetAtTime(c.top, now, 0.25);
+    this.padFilter.frequency.setTargetAtTime(220 + litLights * 68, now, 0.18);
+    this.scoreGain.gain.setTargetAtTime(0.16 + litLights * 0.025, now, 0.16);
+    this.motionGain.gain.setTargetAtTime(0.035 + litLights * 0.006, now, 0.14);
+    this.motionSubOsc.frequency.setTargetAtTime(52 + litLights * 3.5, now, 0.12);
+    this.motionBodyOsc.frequency.setTargetAtTime(104 + litLights * 7.0, now, 0.12);
+    this.crowdGain.gain.setTargetAtTime(0.03 + litLights * 0.008, now, 0.18);
+  }
+
+  /**
+   * Smoothly computes target tire-squeal intensity from chassis lean (bodyRoll), slip & drift
+   */
+  computeTireSquealIntensity(playerCar, wetness = 0) {
+    if (!playerCar) return { squeal: 0, scrub: 0, spray: 0, pitchNorm: 0 };
+    const absSpeed = Math.abs(playerCar.speed || 0);
+    const isOffroad =
+      playerCar.surface === 'grass' ||
+      playerCar.surface === 'gravel' ||
+      playerCar.surface === 'sand';
+    const isPitting = playerCar.pitState !== 'none';
+    const isTowed = playerCar.towState && playerCar.towState !== 'none';
+    if (isOffroad || isPitting || isTowed || absSpeed < 10) {
+      return { squeal: 0, scrub: 0, spray: 0, pitchNorm: 0 };
+    }
+
+    const speedGate = smoothstep(10, 24, absSpeed);
+    // Cornering lean angle ("ab einer gewissen Neigung"): bodyRoll is 0..0.085
+    const leanNorm = Math.min(1, Math.abs(playerCar.bodyRoll || 0) / 0.068);
+    const leanTrigger = smoothstep(0.38, 0.92, leanNorm);
+    const slipTrigger = smoothstep(0.18, 0.85, playerCar.slipAmount || 0);
+    const driftTrigger = smoothstep(0.10, 0.88, playerCar.driftIntensity || 0);
+    const hardBrakeTrigger =
+      (playerCar.brakeInput || 0) > 0.72 && absSpeed > 24 && (playerCar.tireHealth || 100) < 40
+        ? 0.45
+        : 0;
+
+    // Combine gracefully: leaning cleanly into fast corners produces singing rubber, drifting deepens it
+    const combinedLoad = Math.min(
+      1,
+      Math.max(leanTrigger * 0.88, slipTrigger, driftTrigger * 0.96, hardBrakeTrigger)
+    );
+    const wornFactor = (playerCar.tireHealth || 100) < 25 ? 1.18 : 1.0;
+
+    // Smooth dry -> wet crossfade (no harsh dry squealing on drenched asphalt!)
+    const dryFactor = 1 - smoothstep(0.25, 0.85, wetness);
+    const wetFactor = smoothstep(0.20, 0.85, wetness);
+
+    const squeal = Math.min(1, combinedLoad * speedGate * wornFactor * dryFactor);
+    const scrub = Math.min(1, Math.max(driftTrigger * 0.95, slipTrigger * 0.75) * speedGate * dryFactor);
+    const spray = Math.min(1, (0.25 + combinedLoad * 0.75) * speedGate * wetFactor);
+    const pitchNorm = Math.min(1, 0.35 * (absSpeed / 58) + 0.45 * combinedLoad + 0.20 * leanNorm);
+
+    return { squeal, scrub, spray, pitchNorm };
   }
 
   updateContinuous(playerCar, allCars = [], weather = null) {
@@ -380,155 +575,204 @@ export class SoundEngine {
     const dt = Math.min(0.05, Math.max(0.004, now - (this.lastUpdateTime || now - 0.016)));
     this.lastUpdateTime = now;
 
-    const absSpeed = Math.abs(playerCar.speed);
+    const absSpeed = Math.abs(playerCar.speed || 0);
     const speedFrac = Math.min(1.22, absSpeed / 58);
+    this.smoothSpeedFrac += (speedFrac - this.smoothSpeedFrac) * Math.min(1, dt * 6);
+
     const throttle = playerCar.throttleInput || 0;
-
-    // 8-Speed Formula 1 Seamless Gearbox!
-    const gearThresholds = [0, 0.13, 0.27, 0.41, 0.55, 0.69, 0.83, 0.96, 1.30];
-    let gear = 1;
-    for (let g = 1; g <= 8; g++) {
-      if (speedFrac >= gearThresholds[g - 1]) gear = g;
-    }
-
     const isTowed = playerCar.towState && playerCar.towState !== 'none';
     const isPitting = playerCar.pitState !== 'none';
-
-    if (!isPitting && !isTowed && gear !== this.currentGear && absSpeed > 9) {
-      if (gear > this.currentGear) {
-        // Ultra-fast F1 seamless upshift cut + subtle exhaust crack
-        this.shiftCutTimer = 0.048;
-        this._playExhaustPop(0.32);
-      } else {
-        // Iconic F1 crisp downshift rev-match blip!
-        this.blipTimer = 0.085;
-        this._playExhaustPop(0.46);
-      }
-      this.currentGear = gear;
-    }
-
-    // Subtle turbo wastegate flutter when lifting sharply off high-speed throttle
-    this.wastegateCooldown = Math.max(0, this.wastegateCooldown - dt);
-    if (!isPitting && !isTowed && this.prevThrottle > 0.7 && throttle < 0.1 && speedFrac > 0.55 && this.wastegateCooldown <= 0) {
-      this._playWastegateLift();
-      this.wastegateCooldown = 1.2;
-    }
-    this.prevThrottle = throttle;
-
-    if (this.shiftCutTimer > 0) this.shiftCutTimer = Math.max(0, this.shiftCutTimer - dt);
-    if (this.blipTimer > 0) this.blipTimer = Math.max(0, this.blipTimer - dt);
-
-    const gMin = gearThresholds[gear - 1];
-    const gMax = gearThresholds[gear];
-    let gearProg = Math.max(0, Math.min(1, (speedFrac - gMin) / Math.max(0.08, gMax - gMin)));
-    if (this.blipTimer > 0) gearProg = Math.min(1.12, gearProg + 0.28);
-
-    this.smoothRpm += (gearProg - this.smoothRpm) * Math.min(1, dt * 16);
-
-    // Musical Formula 1 pitch band (clearly audible on laptop & iPhone speakers, warm & refined!)
-    let coreHz = 104 + gear * 15 + this.smoothRpm * 98 + Math.sin(now * 34) * 1.2;
-    let pitStutterMul = 1.0;
-
-    if (isTowed) {
-      coreHz = playerCar.towState === 'stopping' ? 56 : 68 + speedFrac * 22;
-    } else if (playerCar.pitState === 'entering' || playerCar.pitState === 'exiting') {
-      // Iconic F1 Pit Speed-Limiter rhythmic ignition-cut flutter ("brrr-t-t-t-t")!
-      coreHz = 148;
-      pitStutterMul = Math.sin(now * 86) > 0 ? 1.0 : 0.38;
-    } else if (playerCar.pitState === 'servicing') {
-      coreHz = 88;
-    }
-
     const boostActive =
       playerCar.driftBoostTimer > 0 ||
       playerCar.slipstreamBoostTimer > 0 ||
       (playerCar.drsActiveTimer || 0) > 0 ||
       (playerCar.launchBoostTimer || 0) > 0;
-    if (boostActive && !isPitting && !isTowed) {
-      coreHz *= 1.09;
+    const wetness =
+      weather && (weather.state === 'rain' || weather.state === 'drying')
+        ? Math.max(0, Math.min(1, weather.wetness || 0))
+        : 0;
+
+    // 1. HANS ZIMMER ADAPTIVE ORCHESTRAL SCORE (Dm -> Bb -> F -> C)
+    this.scoreTime += dt;
+    const barDuration = 3.2; // 12.8s full cinematic phrase
+    const nextChordIdx = Math.floor(this.scoreTime / barDuration) % ZIMMER_CHORDS.length;
+    if (nextChordIdx !== this.chordIndex) {
+      this.chordIndex = nextChordIdx;
+      const c = ZIMMER_CHORDS[this.chordIndex];
+      this.padOscBass.frequency.setTargetAtTime(c.bass, now, 0.45);
+      this.padOscFifth.frequency.setTargetAtTime(c.fifth, now, 0.45);
+      this.padOscMid.frequency.setTargetAtTime(c.mid, now, 0.45);
+      this.padOscTop.frequency.setTargetAtTime(c.top, now, 0.45);
     }
 
-    this.subOsc.frequency.setTargetAtTime(coreHz * 0.5, now, 0.03);
-    this.coreOsc.frequency.setTargetAtTime(coreHz, now, 0.03);
-    // F1 musical octave-plus-fifth character
-    this.harmOsc.frequency.setTargetAtTime(coreHz * 1.995, now, 0.03);
+    const energy = isPitting || isTowed ? 0.20 : Math.min(1, 0.28 + this.smoothSpeedFrac * 0.62 + (boostActive ? 0.28 : 0));
+    const padCutoff = 230 + energy * 340 + (boostActive ? 190 : 0) - wetness * 50;
+    this.padFilter.frequency.setTargetAtTime(padCutoff, now, 0.20);
+    this.scoreGain.gain.setTargetAtTime(0.18 + energy * 0.14, now, 0.22);
 
-    const loadFactor = isPitting || isTowed ? 0.34 : 0.42 + throttle * 0.58;
-    const cutMul = (this.shiftCutTimer > 0 ? 0.28 : 1.0) * pitStutterMul;
-    const cutoff = 480 + (speedFrac * 860 + this.smoothRpm * 620) * loadFactor + (boostActive ? 320 : 0);
-    this.exhaustFilter.frequency.setTargetAtTime(cutoff, now, 0.04);
+    // Driving 16th-note Zimmer ostinato pulse + deep Taiko heartbeat (124 BPM -> 0.121s/step)
+    const stepDur = 0.121;
+    this.ostinatoAccum += dt;
+    if (this.ostinatoAccum >= stepDur) {
+      this.ostinatoAccum -= stepDur;
+      const step = this.ostinatoStep % 16;
+      this.ostinatoStep++;
 
-    const engineVol =
-      (playerCar.pitState === 'servicing'
-        ? 0.08
-        : isTowed
-        ? 0.11
-        : 0.15 + speedFrac * 0.11 + throttle * 0.085) * cutMul;
-    this.engineGain.gain.setTargetAtTime(engineVol, now, 0.04);
+      if (!isPitting && !isTowed && this.smoothSpeedFrac > 0.18) {
+        const c = ZIMMER_CHORDS[this.chordIndex];
+        const noteHz = c.arp[step % c.arp.length];
+        const accent = step % 4 === 0 ? 1.0 : step % 2 === 0 ? 0.68 : 0.48;
+        const pulseVol = smoothstep(0.18, 0.72, this.smoothSpeedFrac) * accent * (boostActive ? 1.25 : 1.0);
+        if (pulseVol > 0.02) {
+          this._triggerZimmerOstinatoNote(now, noteHz, pulseVol * 0.085, boostActive);
+        }
 
-    // Silky MGU-K / ERS hybrid turbo whine (rises smoothly under full power & ERS/Drift/Slipstream boost!)
-    const mguFreq = 520 + speedFrac * 480 + (boostActive ? 240 : 0);
-    const mguVol =
-      isPitting || isTowed ? 0 : Math.max(0, (speedFrac - 0.22) * 0.036 * throttle) + (boostActive ? 0.048 : 0);
-    this.mguOsc.frequency.setTargetAtTime(mguFreq, now, 0.05);
-    this.mguGain.gain.setTargetAtTime(mguVol, now, 0.06);
+        // Deep orchestral Taiko / Sub-Tom pulse on cinematic beats (0, 6, 8, 12)
+        if ((step === 0 || step === 8 || (step === 6 && energy > 0.62)) && this.smoothSpeedFrac > 0.34) {
+          const hitStrength = (step === 0 ? 1.0 : 0.68) * smoothstep(0.32, 0.85, this.smoothSpeedFrac);
+          this._triggerCinematicTaiko(now, c.bass, hitStrength * 0.15);
+        }
+      }
+    }
 
-    // Real Doppler-shifted nearby rival F1 cars!
-    this._updateDopplerRival(playerCar, allCars, now);
+    // 2. VELVET SUB-KINETIC CAR MOTION (Calm, deep, zero irritating buzz!)
+    const gearThresholds = [0, 0.16, 0.34, 0.52, 0.70, 0.86, 1.30];
+    let gear = 1;
+    for (let g = 1; g <= 6; g++) {
+      if (speedFrac >= gearThresholds[g - 1]) gear = g;
+    }
+    this.currentGear = gear;
+    const gMin = gearThresholds[gear - 1];
+    const gMax = gearThresholds[gear];
+    const gProg = Math.max(0, Math.min(1, (speedFrac - gMin) / Math.max(0.10, gMax - gMin)));
 
-    // High-speed aero wind & slipstream rush
+    const baseSubHz = isTowed ? 46 : isPitting ? 54 : 50 + gear * 5.2 + gProg * 19 + (boostActive ? 8 : 0);
+    this.motionSubOsc.frequency.setTargetAtTime(baseSubHz, now, 0.07);
+    this.motionBodyOsc.frequency.setTargetAtTime(baseSubHz * 2.0, now, 0.07);
+    this.motionFilter.frequency.setTargetAtTime(160 + this.smoothSpeedFrac * 170 + throttle * 65, now, 0.09);
+    const motionVol = isPitting ? 0.04 : isTowed ? 0.045 : 0.055 + this.smoothSpeedFrac * 0.055 + throttle * 0.025;
+    this.motionGain.gain.setTargetAtTime(motionVol, now, 0.09);
+
+    // 3. VELVET AERO WIND & PASSING RIVAL WHOOSH
     const hasSlip = playerCar.inSlipstream || playerCar.slipstreamBoostTimer > 0;
     const airVol =
       isPitting || isTowed
         ? 0
-        : Math.max(0, (speedFrac - 0.28) * 0.14) + (hasSlip ? 0.13 : 0) + (playerCar.driftBoostTimer > 0 ? 0.11 : 0);
-    this.airGain.gain.setTargetAtTime(airVol, now, 0.07);
+        : Math.max(0, (this.smoothSpeedFrac - 0.25) * 0.11) + (hasSlip ? 0.09 : 0) + (boostActive ? 0.08 : 0);
+    this.airGain.gain.setTargetAtTime(airVol, now, 0.12);
     this.airFilter.frequency.setTargetAtTime(
-      420 + speedFrac * 620 + (hasSlip ? 320 : 0) + (playerCar.driftBoostTimer > 0 ? 360 : 0),
+      340 + this.smoothSpeedFrac * 520 + (hasSlip ? 260 : 0) + (boostActive ? 280 : 0),
       now,
-      0.07
+      0.12
     );
+    this._updatePassingRivalWhoosh(playerCar, allCars, now);
 
-    // Soft tire slide / drift scrub
-    const wornBoost = playerCar.tireHealth < 25 ? 1.35 : 1.0;
-    const driftVol =
-      playerCar.skidding && absSpeed > 9
-        ? Math.min(0.28, (0.07 + playerCar.slipAmount * 0.18 + playerCar.driftIntensity * 0.08) * wornBoost)
-        : 0;
-    this.skidGain.gain.setTargetAtTime(driftVol, now, 0.05);
-    this.skidFilter.frequency.setTargetAtTime(640 + playerCar.slipAmount * 280, now, 0.06);
+    // 4. SILKY PROGRESSIVE TIRE SQUEAL ("Schönes Auto-Quietschen" with buttery fade-in & fade-out!)
+    const tire = this.computeTireSquealIntensity(playerCar, wetness);
 
-    // Tactile F1 Kerb rattle ("brrrt") vs Offroad gravel/sand rumble
+    // Asymmetric smooth envelope: velvet fade-in (~0.18s) & ultra-smooth fade-out (~0.36s)!
+    const sqRate = tire.squeal > this.smoothSquealEnv ? 5.8 : 2.9;
+    this.smoothSquealEnv += (tire.squeal - this.smoothSquealEnv) * Math.min(1, dt * sqRate);
+
+    const scRate = tire.scrub > this.smoothScrubEnv ? 5.2 : 3.1;
+    this.smoothScrubEnv += (tire.scrub - this.smoothScrubEnv) * Math.min(1, dt * scRate);
+
+    const spRate = tire.spray > this.smoothSprayEnv ? 4.5 : 2.8;
+    this.smoothSprayEnv += (tire.spray - this.smoothSprayEnv) * Math.min(1, dt * spRate);
+
+    // Musical singing rubber pitch glides smoothly with cornering load & speed (740..1040 Hz)
+    const sqFreqA = 740 + tire.pitchNorm * 290;
+    const sqFreqB = sqFreqA * 1.496; // Warm musical fifth harmonic!
+    this.squealOscA.frequency.setTargetAtTime(sqFreqA, now, 0.09);
+    this.squealOscB.frequency.setTargetAtTime(sqFreqB, now, 0.09);
+    this.squealFilter.frequency.setTargetAtTime(sqFreqA * 1.08, now, 0.09);
+    this.squealLfo.frequency.setTargetAtTime(5.4 + tire.pitchNorm * 3.2, now, 0.12);
+
+    // Gentle non-linear gain curve so threshold entry is whisper-soft and full drift sings cleanly!
+    const squealVol = Math.pow(Math.max(0, this.smoothSquealEnv), 1.35) * 0.145;
+    const scrubVol = Math.pow(Math.max(0, this.smoothScrubEnv), 1.25) * 0.105;
+    const sprayVol = this.smoothSprayEnv * 0.095;
+
+    this.squealGain.gain.setTargetAtTime(squealVol, now, 0.07);
+    this.scrubGain.gain.setTargetAtTime(scrubVol, now, 0.08);
+    this.scrubFilter.frequency.setTargetAtTime(410 + tire.pitchNorm * 240, now, 0.09);
+    this.wetSprayGain.gain.setTargetAtTime(sprayVol, now, 0.10);
+    this.wetSprayFilter.frequency.setTargetAtTime(1250 + this.smoothSpeedFrac * 650, now, 0.10);
+
+    // 5. SOFT TACTILE KERB, OFFROAD, CROWD & RAIN
     const onKerb = playerCar.surface === 'curb' && absSpeed > 8;
     const onOffroad = playerCar.surface === 'grass' || playerCar.surface === 'gravel' || playerCar.surface === 'sand';
-    this.kerbOsc.frequency.setTargetAtTime(28 + speedFrac * 38, now, 0.04);
-    this.kerbGain.gain.setTargetAtTime(onKerb ? Math.min(0.22, 0.09 + speedFrac * 0.13) : 0, now, 0.03);
-    this.offroadGain.gain.setTargetAtTime(onOffroad ? Math.min(0.32, speedFrac * 0.34) : 0, now, 0.05);
+    this.kerbOsc.frequency.setTargetAtTime(32 + speedFrac * 26, now, 0.05);
+    this.kerbGain.gain.setTargetAtTime(onKerb ? Math.min(0.11, 0.045 + speedFrac * 0.065) : 0, now, 0.05);
+    this.offroadGain.gain.setTargetAtTime(onOffroad ? Math.min(0.18, speedFrac * 0.20) : 0, now, 0.09);
 
-    // Background F1 Grandstand ambience + decaying celebration roar + dynamic rain patter!
-    this.crowdCheerLevel = Math.max(0, this.crowdCheerLevel - dt * 0.32);
-    const nearGrandstand = Math.abs(playerCar.z - 104) < 35 && Math.abs(playerCar.x) < 120;
-    const baseAmbience = nearGrandstand ? 0.045 : 0.016;
-    this.crowdGain.gain.setTargetAtTime(baseAmbience + this.crowdCheerLevel * 0.18, now, 0.14);
-    this.crowdFilter.frequency.setTargetAtTime(640 + this.crowdCheerLevel * 440, now, 0.15);
+    this.crowdCheerLevel = Math.max(0, this.crowdCheerLevel - dt * 0.30);
+    this.crowdGain.gain.setTargetAtTime(0.012 + this.crowdCheerLevel * 0.12, now, 0.18);
+    this.crowdFilter.frequency.setTargetAtTime(600 + this.crowdCheerLevel * 380, now, 0.18);
 
     if (this.rainGain) {
-      const w = weather && (weather.state === 'rain' || weather.state === 'drying') ? Math.max(0, Math.min(1, weather.wetness || 0)) : 0;
-      this.rainGain.gain.setTargetAtTime(w * 0.095, now, 0.18);
+      this.rainGain.gain.setTargetAtTime(wetness * 0.085, now, 0.22);
     }
-    if ((playerCar.backfireTimer || 0) > 0.18) {
-      this._playExhaustPop(0.7);
+
+    // Subtle deep cinematic backfire thump once per heavy braking zone (never spammed!)
+    if ((playerCar.backfireTimer || 0) > 0.16) {
+      if (this.backfireArmed) {
+        this.backfireArmed = false;
+        this._playSoftSubPop(0.55);
+      }
+    } else {
+      this.backfireArmed = true;
     }
   }
 
-  _updateDopplerRival(playerCar, allCars, now) {
+  _triggerZimmerOstinatoNote(now, freq, vol, bright = false) {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(bright ? 1450 : 920, now);
+    flt.frequency.exponentialRampToValueAtTime(340, now + 0.14);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0008, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.17);
+
+    osc.connect(flt);
+    flt.connect(g);
+    g.connect(this.dryBus);
+    g.connect(this.reverbSend);
+    osc.start(now);
+    osc.stop(now + 0.19);
+  }
+
+  _triggerCinematicTaiko(now, rootHz, vol) {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(Math.max(72, rootHz * 1.35), now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.18);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.010);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.24);
+
+    osc.connect(g);
+    g.connect(this.dryBus);
+    g.connect(this.reverbSend);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  _updatePassingRivalWhoosh(playerCar, allCars, now) {
     if (!allCars || allCars.length <= 1) {
-      this.rivalGain.gain.setTargetAtTime(0, now, 0.08);
+      this.rivalAirGain.gain.setTargetAtTime(0, now, 0.10);
       return;
     }
-
     let closest = null;
-    let closestDist = 42;
+    let closestDist = 34;
     for (let i = 0; i < allCars.length; i++) {
       const other = allCars[i];
       if (other === playerCar || other.pitState === 'servicing' || other.towState !== 'none') continue;
@@ -538,342 +782,336 @@ export class SoundEngine {
         closest = other;
       }
     }
-
-    if (!closest || Math.abs(closest.speed) < 6) {
-      this.rivalGain.gain.setTargetAtTime(0, now, 0.08);
+    if (!closest || Math.abs(closest.speed) < 8) {
+      this.rivalAirGain.gain.setTargetAtTime(0, now, 0.12);
       return;
     }
-
-    // True radial velocity for Doppler pitch shift (higher approaching, dropping sharply passing!)
     const dx = closest.x - playerCar.x;
     const dz = closest.z - playerCar.z;
     const invD = 1 / Math.max(1.5, closestDist);
-    const rvx = closest.vx - playerCar.vx;
-    const rvz = closest.vz - playerCar.vz;
-    const closingSpeed = -(rvx * dx + rvz * dz) * invD; // positive = approaching
-    const doppler = Math.max(0.76, Math.min(1.28, 1 + closingSpeed / 150));
+    const closing = -((closest.vx - playerCar.vx) * dx + (closest.vz - playerCar.vz) * dz) * invD;
+    const doppler = Math.max(0.75, Math.min(1.30, 1 + closing / 140));
+    const prox = Math.max(0, 1 - closestDist / 34);
+    const relSpd = Math.min(1, Math.hypot(closest.vx - playerCar.vx, closest.vz - playerCar.vz) / 22);
+    const vol = prox * prox * (0.04 + relSpd * 0.10);
 
-    const rivalSpeedFrac = Math.min(1.15, Math.abs(closest.speed) / 58);
-    const baseHz = (135 + rivalSpeedFrac * 115) * doppler;
-
-    // Proximity attenuation (clearly audible passing Doppler F1 scream!)
-    const prox = Math.max(0, 1 - closestDist / 42);
-    const vol = prox * prox * 0.16;
-
-    this.rivalOsc1.frequency.setTargetAtTime(baseHz, now, 0.04);
-    this.rivalOsc2.frequency.setTargetAtTime(baseHz * 1.498, now, 0.04);
-    this.rivalFilter.frequency.setTargetAtTime(320 + baseHz * 2.1, now, 0.05);
-    this.rivalGain.gain.setTargetAtTime(vol, now, 0.06);
+    this.rivalAirFilter.frequency.setTargetAtTime(480 * doppler, now, 0.06);
+    this.rivalAirGain.gain.setTargetAtTime(vol, now, 0.08);
   }
 
-  _playExhaustPop(intensity = 0.4) {
-    if (!this.unlocked || !this.ctx || !this.enabled || !this.noiseBuffer) return;
+  _playSoftSubPop(intensity = 0.5) {
+    if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const flt = this.ctx.createBiquadFilter();
-    flt.type = 'lowpass';
-    flt.frequency.value = 340;
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(105, now);
+    osc.frequency.exponentialRampToValueAtTime(44, now + 0.09);
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.085 * intensity, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.068);
-    src.connect(flt);
-    flt.connect(g);
-    g.connect(this.masterGain);
-    src.start(now);
-    src.stop(now + 0.08);
-  }
-
-  _playWastegateLift() {
-    if (!this.unlocked || !this.ctx || !this.enabled || !this.noiseBuffer) return;
-    const now = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const flt = this.ctx.createBiquadFilter();
-    flt.type = 'bandpass';
-    flt.frequency.setValueAtTime(1600, now);
-    flt.frequency.exponentialRampToValueAtTime(900, now + 0.16);
-    flt.Q.value = 3.2;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.045, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    src.connect(flt);
-    flt.connect(g);
-    g.connect(this.masterGain);
-    src.start(now);
-    src.stop(now + 0.18);
+    g.gain.setValueAtTime(0.06 * intensity, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
+    osc.connect(g);
+    g.connect(this.dryBus);
+    osc.start(now);
+    osc.stop(now + 0.11);
   }
 
   /**
-   * Iconic Formula 1 Broadcast Team-Radio Chirp ("bee-boop!")
+   * Warm Cinematic Team-Radio Chime (D5 -> A5 in hall reverb, never shrill)
    */
   playRadioBeep() {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     const now = this.ctx.currentTime;
-    const notes = [1180, 1480];
-    notes.forEach((freq, idx) => {
-      const t0 = now + idx * 0.07;
+    [587.33, 880.0].forEach((freq, idx) => {
+      const t0 = now + idx * 0.075;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, t0);
       g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.22, t0 + 0.008);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.055);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.11);
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.dryBus);
+      g.connect(this.reverbSend);
       osc.start(t0);
-      osc.stop(t0 + 0.065);
+      osc.stop(t0 + 0.12);
     });
   }
 
-  /**
-   * Grandstand Crowd Roar (race start, fastest lap, final lap, finish podium!)
-   */
   triggerCrowdCheer(strength = 0.85) {
-    this.crowdCheerLevel = Math.max(this.crowdCheerLevel, Math.min(1.2, strength));
+    this.crowdCheerLevel = Math.max(this.crowdCheerLevel, Math.min(1.1, strength));
   }
 
   /**
-   * Authentic FIA Formula 1 5-Light Start Gantry Beeps!
+   * Hans Zimmer 5-Light Start Sequence: deep sub-pulse on each red light, glorious D-minor brass bloom on GO!
    */
   playStartBeep(isGo = false) {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(isGo ? 0.36 : 0.28, now + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.001, now + (isGo ? 0.42 : 0.14));
-    osc.connect(g);
-    g.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + (isGo ? 0.45 : 0.16));
-    if (isGo) this.triggerCrowdCheer(0.95);
+
+    if (!isGo) {
+      // Deep Zimmer suspense pulse + crisp glass harmonic ping
+      this._triggerCinematicTaiko(now, 73.42, 0.24);
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, now);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.16, now + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.connect(g);
+      g.connect(this.dryBus);
+      g.connect(this.reverbSend);
+      osc.start(now);
+      osc.stop(now + 0.24);
+      return;
+    }
+
+    // LIGHTS OUT: Iconic Hans Zimmer D-minor orchestral brass/string bloom!
+    this._triggerCinematicTaiko(now, 73.42, 0.34);
+    const chordFreqs = [73.42, 146.83, 220.0, 293.66, 349.23, 587.33];
+    chordFreqs.forEach((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = idx < 2 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(260, now);
+      flt.frequency.exponentialRampToValueAtTime(1400, now + 0.18);
+      flt.frequency.exponentialRampToValueAtTime(420, now + 0.95);
+
+      const g = this.ctx.createGain();
+      const peak = idx < 2 ? 0.14 : 0.085;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(peak, now + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 1.05);
+
+      osc.connect(flt);
+      flt.connect(g);
+      g.connect(this.dryBus);
+      g.connect(this.reverbSend);
+      osc.start(now);
+      osc.stop(now + 1.10);
+    });
+    this.triggerCrowdCheer(0.95);
   }
 
   playImpact(strength = 0.5) {
-    if (!this.unlocked || !this.ctx || !this.enabled || !this.noiseBuffer) return;
+    if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
     const s = Math.max(0.15, Math.min(1, strength));
 
+    // Deep cinematic impact thump
     const osc = this.ctx.createOscillator();
     const og = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(122, now);
-    osc.frequency.exponentialRampToValueAtTime(36, now + 0.14);
+    osc.frequency.setValueAtTime(98, now);
+    osc.frequency.exponentialRampToValueAtTime(30, now + 0.18);
     og.gain.setValueAtTime(0.28 * s, now);
-    og.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
     osc.connect(og);
-    og.connect(this.masterGain);
+    og.connect(this.dryBus);
+    og.connect(this.reverbSend);
     osc.start(now);
-    osc.stop(now + 0.17);
+    osc.stop(now + 0.22);
 
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const flt = this.ctx.createBiquadFilter();
-    flt.type = 'bandpass';
-    flt.frequency.value = 480;
-    const ng = this.ctx.createGain();
-    ng.gain.setValueAtTime(0.18 * s, now);
-    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    src.connect(flt);
-    flt.connect(ng);
-    ng.connect(this.masterGain);
-    src.start(now);
-    src.stop(now + 0.13);
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.value = 380;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.14 * s, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      src.connect(flt);
+      flt.connect(ng);
+      ng.connect(this.dryBus);
+      src.start(now);
+      src.stop(now + 0.15);
+    }
   }
 
   /**
-   * Speed-synced Formula 1 Pit-Crew Wheel-Gun Symphony (scales with upgraded Pit Crew duration!)
+   * Refined F1 Pit-Crew Wheel-Gun Symphony + deep hydraulic jack drop
    */
   playPitService(duration = 2.35) {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
     const dur = Math.max(1.0, duration);
 
-    // 4 rapid F1 pneumatic wheel-gun bursts synced to Unbolt (0.16/0.24) & Bolt-On (0.64/0.72)!
-    const fracs = [0.16, 0.24, 0.64, 0.72];
+    const fracs = [0.16, 0.25, 0.64, 0.73];
     for (const f of fracs) {
       const t0 = now + dur * f;
-      const burstLen = Math.min(0.20, dur * 0.11);
+      const burstLen = Math.min(0.18, dur * 0.10);
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(640, t0);
-      osc.frequency.exponentialRampToValueAtTime(1240, t0 + burstLen * 0.35);
-      osc.frequency.exponentialRampToValueAtTime(510, t0 + burstLen);
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520, t0);
+      osc.frequency.exponentialRampToValueAtTime(980, t0 + burstLen * 0.35);
+      osc.frequency.exponentialRampToValueAtTime(440, t0 + burstLen);
 
       const flt = this.ctx.createBiquadFilter();
       flt.type = 'bandpass';
-      flt.frequency.value = 1180;
-      flt.Q.value = 2.2;
+      flt.frequency.value = 960;
+      flt.Q.value = 1.8;
 
       g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.32, t0 + 0.014);
+      g.gain.linearRampToValueAtTime(0.20, t0 + 0.018);
       g.gain.exponentialRampToValueAtTime(0.001, t0 + burstLen);
 
       osc.connect(flt);
       flt.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.dryBus);
       osc.start(t0);
       osc.stop(t0 + burstLen + 0.02);
     }
 
-    // Crisp mechanical quick-jack drop thump right as car lands on tarmac (0.83)!
     const tDrop = now + dur * 0.83;
-    const dropOsc = this.ctx.createOscillator();
-    const dropGain = this.ctx.createGain();
-    dropOsc.type = 'sine';
-    dropOsc.frequency.setValueAtTime(115, tDrop);
-    dropOsc.frequency.exponentialRampToValueAtTime(38, tDrop + 0.11);
-    dropGain.gain.setValueAtTime(0.36, tDrop);
-    dropGain.gain.exponentialRampToValueAtTime(0.001, tDrop + 0.12);
-    dropOsc.connect(dropGain);
-    dropGain.connect(this.masterGain);
-    dropOsc.start(tDrop);
-    dropOsc.stop(tDrop + 0.13);
-
-    // Pressurized F1 fuel rig hiss
-    if (this.noiseBuffer) {
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      const flt = this.ctx.createBiquadFilter();
-      flt.type = 'bandpass';
-      flt.frequency.value = 1450;
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(0.001, now + 0.08);
-      g.gain.linearRampToValueAtTime(0.06, now + 0.22);
-      g.gain.setValueAtTime(0.06, now + dur * 0.85);
-      g.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.96);
-      src.connect(flt);
-      flt.connect(g);
-      g.connect(this.masterGain);
-      src.start(now + 0.08);
-      src.stop(now + dur);
-    }
+    this._triggerCinematicTaiko(tDrop, 88, 0.28);
   }
 
   playPitGo() {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
-    [660, 990].forEach((freq, idx) => {
-      const t0 = now + idx * 0.075;
+    [587.33, 880.0].forEach((freq, idx) => {
+      const t0 = now + idx * 0.08;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, t0);
-      g.gain.setValueAtTime(0.20, t0);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.16, t0 + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.24);
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.dryBus);
+      g.connect(this.reverbSend);
       osc.start(t0);
-      osc.stop(t0 + 0.16);
+      osc.stop(t0 + 0.26);
     });
   }
 
+  /**
+   * Hans Zimmer Golden Orchestral Swell + Velvet Aero Whoosh (DRS / Launch / Drift / Slingshot)
+   */
   playBoost(kind = 'drift_mini') {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
     const isSuper = kind === 'drift_super' || kind === 'drs';
     const isLaunch = kind === 'launch';
-    const isSlip = kind === 'slingshot';
+    const c = ZIMMER_CHORDS[this.chordIndex] || ZIMMER_CHORDS[0];
 
-    // Modern F1 ERS / DRS / Launch Control turbine surge!
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'sine';
-    const startF = isLaunch ? 380 : isSuper ? 340 : isSlip ? 290 : 300;
-    const endF = isLaunch ? 980 : isSuper ? 880 : isSlip ? 680 : 620;
-    osc.frequency.setValueAtTime(startF, now);
-    osc.frequency.exponentialRampToValueAtTime(endF, now + 0.26);
-    g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(isSuper ? 0.14 : 0.10, now + 0.04);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
-    osc.connect(g);
-    g.connect(this.masterGain);
-    osc.start(now);
-    osc.stop(now + 0.38);
+    // Warm harmonic riser chord (root fifth + soaring octave)
+    const freqs = isSuper || isLaunch ? [c.mid, c.mid * 1.5, c.mid * 2.0] : [c.mid, c.mid * 1.5];
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f * 0.96, now);
+      osc.frequency.exponentialRampToValueAtTime(f * (isSuper ? 1.18 : 1.06), now + 0.42);
 
+      const g = this.ctx.createGain();
+      const peak = (isSuper || isLaunch ? 0.11 : 0.075) / (idx + 1);
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(peak, now + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.62);
+
+      osc.connect(g);
+      g.connect(this.dryBus);
+      g.connect(this.reverbSend);
+      osc.start(now);
+      osc.stop(now + 0.66);
+    });
+
+    // Velvet airflow whoosh
     if (this.noiseBuffer) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const flt = this.ctx.createBiquadFilter();
       flt.type = 'bandpass';
-      flt.frequency.setValueAtTime(580, now);
-      flt.frequency.exponentialRampToValueAtTime(isSuper ? 1750 : 1300, now + 0.28);
-      flt.Q.value = 1.3;
+      flt.frequency.setValueAtTime(360, now);
+      flt.frequency.exponentialRampToValueAtTime(isSuper ? 1280 : 920, now + 0.34);
+      flt.Q.value = 1.0;
       const ng = this.ctx.createGain();
       ng.gain.setValueAtTime(0.001, now);
-      ng.gain.linearRampToValueAtTime(isSuper ? 0.16 : 0.11, now + 0.04);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      ng.gain.linearRampToValueAtTime(isSuper ? 0.12 : 0.08, now + 0.08);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
       src.connect(flt);
       flt.connect(ng);
-      ng.connect(this.masterGain);
+      ng.connect(this.dryBus);
+      ng.connect(this.reverbSend);
       src.start(now);
-      src.stop(now + 0.38);
+      src.stop(now + 0.50);
     }
   }
 
   playTowHorn() {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
-    [0, 0.20].forEach((off) => {
+    [0, 0.22].forEach((off) => {
       const t0 = now + off;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(520, t0);
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(392, t0);
       g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.18, t0 + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+      g.gain.linearRampToValueAtTime(0.12, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.dryBus);
+      g.connect(this.reverbSend);
       osc.start(t0);
-      osc.stop(t0 + 0.16);
+      osc.stop(t0 + 0.20);
     });
   }
 
   playUpgradeBuy() {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
-    [523, 659, 988].forEach((freq, idx) => {
-      const t0 = now + idx * 0.065;
+    // Warm D-major harmonic triad bloom
+    [293.66, 440.0, 587.33, 739.99].forEach((freq, idx) => {
+      const t0 = now + idx * 0.055;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, t0);
       g.gain.setValueAtTime(0.001, t0);
-      g.gain.linearRampToValueAtTime(0.18, t0 + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
+      g.gain.linearRampToValueAtTime(0.11, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.34);
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.dryBus);
+      g.connect(this.reverbSend);
       osc.start(t0);
-      osc.stop(t0 + 0.20);
+      osc.stop(t0 + 0.36);
     });
   }
 
+  /**
+   * Soaring Hans Zimmer Lap / Checkered-Flag Harmonic Chord
+   */
   playLapChime(isFinal = false) {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
-    if (isFinal) this.triggerCrowdCheer(1.1);
-    const notes = isFinal ? [523, 659, 784, 1046] : [587, 880];
+    if (isFinal) this.triggerCrowdCheer(1.0);
+    const notes = isFinal
+      ? [146.83, 293.66, 440.0, 587.33, 739.99] // Triumphant D-major cinematic finale!
+      : [293.66, 440.0, 587.33];                // Clean D-minor/fifth lap shimmer
     notes.forEach((freq, idx) => {
-      const t0 = now + idx * 0.09;
+      const t0 = now + idx * 0.07;
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
-      osc.type = 'sine';
+      osc.type = idx === 0 && isFinal ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(freq, t0);
-      g.gain.setValueAtTime(0.18, t0);
-      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(isFinal ? 0.13 : 0.10, t0 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + (isFinal ? 0.95 : 0.42));
       osc.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.dryBus);
+      g.connect(this.reverbSend);
       osc.start(t0);
-      osc.stop(t0 + 0.24);
+      osc.stop(t0 + (isFinal ? 1.0 : 0.45));
     });
   }
 }
