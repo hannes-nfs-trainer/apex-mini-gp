@@ -595,7 +595,14 @@ export class GameRenderer {
 
       // Rich elevation-graded biome coloring!
       const th = track.theme;
-      if (th === 'classic') {
+      if (track.isMountainPass) {
+        if (vy > 30) col.setHex(0xf1f5f9);          // Crisp Alpine glacier snow!
+        else if (vy > 21) col.setHex(0xcbd5e1);     // Snow-dusted high granite ridges
+        else if (vy > 12) col.setHex(0x64748b);     // Rugged Alpine slate cliff rock
+        else if (vy > 4) col.setHex(0x2f6b3a);      // Steep alpine pine forest slope
+        else if (vy > -4) col.setHex(0x3f8842);     // Sunlit Swiss valley meadow
+        else col.setHex(0x334155);                  // Deep glacial canyon slate
+      } else if (th === 'classic') {
         if (vy > 21) col.setHex(0xe8eff5);          // Snow-dusted alpine peaks
         else if (vy > 13.5) col.setHex(0x7c857e);   // Rocky mountain ridge
         else if (vy > 5.5) col.setHex(0x529b42);    // Sunlit alpine meadow
@@ -1131,8 +1138,16 @@ export class GameRenderer {
     if (track.tunnelRange) {
       this._buildMonacoTunnel(group, track);
     }
+    if (track.alpineBridge) {
+      this._buildAlpineBridge(group, track);
+    }
+    if (track.alpineTunnel) {
+      this._buildAlpineTunnel(group, track);
+    }
 
-    if (track.theme === 'classic') {
+    if (track.isMountainPass) {
+      this._buildAlpineScenery(group, track);
+    } else if (track.theme === 'classic') {
       this._buildClassicScenery(group, track);
     } else if (track.theme === 'eifel') {
       this._buildEifelScenery(group, track);
@@ -1427,6 +1442,297 @@ export class GameRenderer {
       crowns.instanceMatrix.needsUpdate = true;
       if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
       group.add(trunks, crowns);
+    }
+  }
+
+  /**
+   * High-Altitude Alpine Gorge Arch Bridge (connects Peak 1 -> Peak 2 over a 57m Turquoise Glacial Canyon!)
+   * Features twin parabolic stone/concrete arch ribs, spandrel piers, sleek low steel guardrails & glacial river below.
+   */
+  _buildAlpineBridge(group, track) {
+    const b = track.alpineBridge;
+    const n = track.samples.length;
+    const bridgePts = [];
+    for (let i = 0; i < n; i++) {
+      const s = track.samples[i];
+      if (s.x >= b.minX && s.x <= b.maxX && Math.abs(s.z - b.z) < 16 && (s.y || 0) > 25) {
+        bridgePts.push(s);
+      }
+    }
+    if (bridgePts.length < 6) return;
+
+    const stoneMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+    const archDarkMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
+    const railMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+    const deckUnderMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+    const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+    const deckHalf = track.halfWidth + track.curbWidth + 1.2;
+    const spanLen = b.maxX - b.minX;
+    const midX = (b.minX + b.maxX) * 0.5;
+    const deckY = bridgePts[Math.floor(bridgePts.length * 0.5)].y || 44.5;
+    const archBaseY = b.floorY + 2;
+    const archRise = deckY - 2.2 - archBaseY;
+
+    // 1) Solid concrete bridge box girder directly beneath the road deck
+    const girder = new THREE.Mesh(new THREE.BoxGeometry(spanLen + 14, 2.2, deckHalf * 2), deckUnderMat);
+    girder.position.set(midX, deckY - 1.15, b.z);
+    group.add(girder);
+
+    // 2) Twin dramatic parabolic arch ribs + vertical viaduct spandrel piers dropping into the gorge!
+    const archSegs = 16;
+    for (const sideZ of [-deckHalf + 1.4, deckHalf - 1.4]) {
+      for (let i = 0; i < archSegs; i++) {
+        const t0 = i / archSegs;
+        const t1 = (i + 1) / archSegs;
+        const u0 = t0 * 2 - 1;
+        const u1 = t1 * 2 - 1;
+        const x0 = midX + u0 * (spanLen * 0.5);
+        const x1 = midX + u1 * (spanLen * 0.5);
+        const y0 = archBaseY + archRise * (1 - u0 * u0);
+        const y1 = archBaseY + archRise * (1 - u1 * u1);
+        const dx = x1 - x0;
+        const dy = y1 - y0;
+        const segL = Math.hypot(dx, dy);
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(segL + 0.5, 2.4, 2.0), stoneMat);
+        rib.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, b.z + sideZ);
+        rib.rotation.z = Math.atan2(dy, dx);
+        group.add(rib);
+
+        // Vertical spandrel columns connecting arch up to bridge deck
+        if (i % 2 === 1 && i > 0 && i < archSegs) {
+          const colH = Math.max(1.5, deckY - 1.8 - y0);
+          const col = new THREE.Mesh(new THREE.BoxGeometry(1.4, colH, 1.4), archDarkMat);
+          col.position.set(x0, y0 + colH * 0.5, b.z + sideZ);
+          group.add(col);
+        }
+      }
+
+      // Massive Alpine stone bridge abutment towers at both canyon rims
+      for (const endX of [b.minX - 4, b.maxX + 4]) {
+        const abutH = deckY - b.floorY + 2;
+        const abut = new THREE.Mesh(new THREE.BoxGeometry(8.5, abutH, 3.6), stoneMat);
+        abut.position.set(endX, b.floorY + abutH * 0.5, b.z + sideZ);
+        group.add(abut);
+      }
+
+      // Sleek low steel Alpine bridge handrail + warm amber deck beacons (ZERO overhead occlusion!)
+      const railBar = new THREE.Mesh(new THREE.BoxGeometry(spanLen + 10, 0.32, 0.32), railMat);
+      railBar.position.set(midX, deckY + 1.05, b.z + sideZ * 1.04);
+      group.add(railBar);
+      for (let rx = b.minX; rx <= b.maxX; rx += 18) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.3, 0.36), archDarkMat);
+        post.position.set(rx, deckY + 0.65, b.z + sideZ * 1.04);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 0.45), lampMat);
+        lamp.position.set(rx, deckY + 1.40, b.z + sideZ * 1.04);
+        group.add(post, lamp);
+      }
+    }
+
+    // 3) Shimmering Turquoise Alpine Glacial River flowing deep at the bottom of the canyon (-11m)!
+    const riverGeo = new THREE.PlaneGeometry(42, 118);
+    riverGeo.rotateX(-Math.PI / 2);
+    const riverMat = new THREE.MeshLambertMaterial({ color: 0x0ea5e9, emissive: 0x0369a1, emissiveIntensity: 0.35 });
+    const river = new THREE.Mesh(riverGeo, riverMat);
+    river.position.set(midX, b.floorY + 1.6, b.z);
+    group.add(river);
+    this.waterMesh = river;
+  }
+
+  /**
+   * Open-Top Alpine Rock Gallery Tunnel ("Lawinengalerie" along the West Cliff Face):
+   * Rugged granite stone entry/exit portals, carved mountain walls, glowing warm amber LEDs & open-sky concrete ribs
+   * -> Unmistakable Alpine tunnel experience with 100% clear sightline of the cars!
+   */
+  _buildAlpineTunnel(group, track) {
+    const tun = track.alpineTunnel;
+    const n = track.samples.length;
+    const tunPts = [];
+    for (let i = 0; i < n; i++) {
+      const s = track.samples[i];
+      if (s.x >= tun.minX && s.x <= tun.maxX && s.z >= tun.minZ && s.z <= tun.maxZ) {
+        tunPts.push(s);
+      }
+    }
+    if (tunPts.length < 4) return;
+
+    const rockMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+    const snowMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+    const ribMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const signMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+    const step = Math.max(3, Math.floor(tunPts.length / 11));
+    for (let idx = 0; idx < tunPts.length; idx += step) {
+      const s = tunPts[idx];
+      const isPortal = idx === 0 || idx + step >= tunPts.length;
+      const rotY = Math.atan2(s.tx, s.tz);
+      const offL = -(s.wallOffNeg ?? track.wallOffset) - 0.8;
+      const offR = (s.wallOffPos ?? track.wallOffset) + 0.8;
+
+      for (const off of [offL, offR]) {
+        const px = s.x + s.nx * off;
+        const pz = s.z + s.nz * off;
+        const py = s.y || 0;
+        const pillar = new THREE.Group();
+        pillar.position.set(px, py, pz);
+        pillar.rotation.y = rotY;
+
+        const h = isPortal ? 7.2 : 4.8;
+        const col = new THREE.Mesh(
+          new THREE.BoxGeometry(isPortal ? 2.8 : 1.5, h, isPortal ? 3.2 : 1.8),
+          isPortal ? rockMat : ribMat
+        );
+        col.position.y = h * 0.5;
+        pillar.add(col);
+
+        if (isPortal) {
+          // Snow-dusted granite boulder crowning the tunnel entrance/exit portal!
+          const cap = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 0), snowMat);
+          cap.position.set(0, h + 0.6, 0);
+          cap.scale.set(1.2, 0.55, 1.1);
+          const sign = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.7, 1.6), signMat);
+          sign.position.set(off > 0 ? -1.45 : 1.45, 3.6, 0);
+          pillar.add(cap, sign);
+        } else {
+          // Warm amber Alpine tunnel LED strip facing the road
+          const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.42, 4.4), ledMat);
+          lamp.position.set(off > 0 ? -0.82 : 0.82, 2.5, 0);
+          pillar.add(lamp);
+        }
+        group.add(pillar);
+      }
+
+      // Dramatic rugged mountain rock cliff rising on the outer WEST side of the gallery (zero camera occlusion!)
+      const cliffX = s.x + s.nx * (offR + 7.5);
+      const cliffZ = s.z + s.nz * (offR + 7.5);
+      const cliff = new THREE.Mesh(new THREE.ConeGeometry(8.5, 18 + (idx % 3) * 4, 6), rockMat);
+      cliff.position.set(cliffX, (s.y || 0) + 6, cliffZ);
+      cliff.rotation.y = idx * 0.9;
+      group.add(cliff);
+    }
+  }
+
+  /**
+   * High-Alpine Scenery for Two-Peak Stilfser Joch:
+   * - Dramatic snow-capped jagged mountain spires inside BOTH Summit Loops ("Einmal um die Spitze!")
+   * - Towering Dolomite/Alpine snow-capped background range along the northern skyline
+   * - Dense Alpine pine forests, granite boulders & wooden Swiss chalets (100% sightline-clear!)
+   */
+  _buildAlpineScenery(group, track) {
+    const rockMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
+    const darkRockMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+    const snowMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+    const pineMatA = new THREE.MeshLambertMaterial({ color: 0x1b4d3e });
+    const pineMatB = new THREE.MeshLambertMaterial({ color: 0x255f44 });
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c3a21 });
+    const woodMat = new THREE.MeshLambertMaterial({ color: 0x854d27 });
+    const roofMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+
+    // Helper: faceted Alpine granite mountain spire with gleaming snow cap!
+    const addAlpinePeak = (px, py, pz, r, h, rot = 0) => {
+      const peak = new THREE.Group();
+      peak.position.set(px, py, pz);
+      peak.rotation.y = rot;
+      const base = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), rockMat);
+      base.position.y = h * 0.5;
+      const shoulder = new THREE.Mesh(new THREE.ConeGeometry(r * 0.72, h * 0.78, 6), darkRockMat);
+      shoulder.position.set(r * 0.32, h * 0.36, -r * 0.16);
+      const snowCap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.48, h * 0.48, 7), snowMat);
+      snowCap.position.y = h * 0.77;
+      peak.add(base, shoulder, snowCap);
+      group.add(peak);
+    };
+
+    // 1) The TWO central Summit Peaks you literally loop AROUND!
+    if (track.alpinePeaks) {
+      track.alpinePeaks.forEach((pk, idx) => {
+        addAlpinePeak(pk.x, pk.baseY - 14, pk.z, pk.r, pk.peakH + 14, idx * 1.1);
+      });
+    }
+
+    // 2) Majestic snow-capped Alpine Panorama Range far to the North (100% backdrop, 0% occlusion!)
+    const skylinePeaks = [
+      [-280, -195, 62, 115],
+      [-190, -210, 56, 128],
+      [-92, -205, 64, 136],
+      [8, -225, 74, 152],
+      [112, -210, 62, 132],
+      [212, -198, 58, 120],
+      [298, -172, 54, 102],
+      [-310, -110, 46, 92]
+    ];
+    for (let i = 0; i < skylinePeaks.length; i++) {
+      const [sx, sz, sr, sh] = skylinePeaks[i];
+      const sy = getTerrainHeight(track, sx, sz) - 10;
+      addAlpinePeak(sx, sy, sz, sr, sh, i * 0.7);
+    }
+
+    // 3) Cozy Swiss Alpine Chalets in clear valley & mid-slope pockets
+    const chalets = [
+      [-32, 86, 0.1],
+      [52, 88, -0.15],
+      [165, 92, 0.3],
+      [-245, 94, -0.25]
+    ];
+    for (const [cx, cz, crot] of chalets) {
+      if (!this._isSightlineClear(track, cx, cz, 8, 8)) continue;
+      const cy = getTerrainHeight(track, cx, cz);
+      const chalet = new THREE.Group();
+      chalet.position.set(cx, cy, cz);
+      chalet.rotation.y = crot;
+      const walls = new THREE.Mesh(new THREE.BoxGeometry(9.5, 4.2, 6.8), woodMat);
+      walls.position.y = 2.1;
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(6.8, 3.2, 4), roofMat);
+      roof.rotation.y = Math.PI / 4;
+      roof.position.y = 5.7;
+      const snowRoof = new THREE.Mesh(new THREE.ConeGeometry(6.5, 2.8, 4), snowMat);
+      snowRoof.rotation.y = Math.PI / 4;
+      snowRoof.position.y = 6.0;
+      chalet.add(walls, roof, snowRoof);
+      group.add(chalet);
+    }
+
+    // 4) Dense Alpine Pine Trees & Granite Boulders across slopes (strictly sightline-safe!)
+    const pineGeoLow = new THREE.ConeGeometry(2.6, 5.2, 6);
+    const pineGeoTop = new THREE.ConeGeometry(1.8, 4.0, 6);
+    const trunkGeo = new THREE.CylinderGeometry(0.35, 0.5, 2.0, 5);
+    const boulderGeo = new THREE.DodecahedronGeometry(2.2, 0);
+
+    for (let i = 0; i < 88; i++) {
+      const ang = i * 2.39996;
+      const rad = 85 + (i % 7) * 32;
+      const tx = Math.cos(ang) * (rad * 1.12);
+      const tz = Math.sin(ang) * (rad * 0.78) - 18;
+      if (tz > track.bounds.maxZ - 14) continue;
+      if (!this._isSightlineClear(track, tx, tz, 6, 8)) continue;
+      // Keep gorge river center clean
+      if (track.alpineGorge && Math.abs(tx - track.alpineGorge.centerX) < 34 && Math.abs(tz - track.alpineGorge.centerZ) < 42) continue;
+
+      const ty = getTerrainHeight(track, tx, tz);
+      if (ty > 24) {
+        // High-altitude granite boulder above treeline!
+        const rock = new THREE.Mesh(boulderGeo, i % 2 === 0 ? rockMat : darkRockMat);
+        const sc = 0.75 + (i % 4) * 0.32;
+        rock.scale.set(sc * 1.3, sc * 0.85, sc);
+        rock.position.set(tx, ty + sc * 0.6, tz);
+        rock.rotation.set(i * 0.4, i * 0.9, 0);
+        group.add(rock);
+      } else {
+        // Multi-tiered Alpine conifer pine tree!
+        const tree = new THREE.Group();
+        tree.position.set(tx, ty, tz);
+        const sc = 0.85 + (i % 3) * 0.25;
+        tree.scale.setScalar(sc);
+        const trk = new THREE.Mesh(trunkGeo, trunkMat);
+        trk.position.y = 1.0;
+        const c1 = new THREE.Mesh(pineGeoLow, i % 2 === 0 ? pineMatA : pineMatB);
+        c1.position.y = 4.0;
+        const c2 = new THREE.Mesh(pineGeoTop, i % 2 === 0 ? pineMatB : pineMatA);
+        c2.position.y = 6.6;
+        tree.add(trk, c1, c2);
+        group.add(tree);
+      }
     }
   }
 
@@ -4052,6 +4358,10 @@ function createEmbankmentGeometry(track, samples, sideOffset, depth = 10, closed
 
   const isSkirtOpen = (px, pz) => {
     if (!selfBranch) {
+      // Skip solid dirt embankment over the High Alpine Arch Bridge so the open canyon & arches shine underneath!
+      if (track.alpineBridge && px >= track.alpineBridge.minX && px <= track.alpineBridge.maxX && Math.abs(pz - track.alpineBridge.z) < 20) {
+        return true;
+      }
       // Skip main track embankment along the Pit Lane side so it never slices across pit entry/exit!
       if (sideOffset < 0 && Math.abs(pz - track.pitCenterPoint.z) < 26 && px > pitMinX && px < pitMaxX) {
         return true;

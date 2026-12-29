@@ -504,77 +504,87 @@ function makeStraightPitPoints(straightZ, halfWidth, spanX = 152, centerX = 0) {
 // 16 WORLD-FAMOUS FORMULA 1, EIFEL & MULTI-ROUTE CIRCUITS
 // ============================================================================
 export const TRACK_DEFS = [
-  // 1. STILFSER JOCH / STELVIO PASS (Italien – legendäre Alpen-Bergstrecke mit gestapelten Serpentinen!)
+  // 1. STILFSER JOCH / ZWEI-GIPFEL ALPENPASS (Italien – Gipfel-Schleife, Schluchtbrücke, Felstunnel & Serpentinen!)
   {
     id: 'stelvio',
     flag: '🇮🇹',
     country: 'Italien',
     name: 'Stilfser Joch (Alpenpass)',
     shortName: 'STELVIO',
-    tag: 'Bergauf & Bergab · Gestapelte Serpentinen · Autos unter dir',
-    elevBadge: '🏔️ ↕ 440m',
+    tag: '2 Gipfel · Schluchtbrücke · Felstunnel · Serpentinen',
+    elevBadge: '🏔️ ↕ 480m',
     accentColor: '#38bdf8',
     theme: 'classic',
     isMountainPass: true,
-    sampleCount: 820,
-    halfWidth: 7.4,
+    alpineGorge: { centerX: 2, halfSpanX: 62, centerZ: -62, halfSpanZ: 34, floorY: -12 },
+    alpineBridge: { minX: -72, maxX: 74, z: -62, floorY: -12 },
+    alpineTunnel: { minX: -268, maxX: -206, minZ: -56, maxZ: 44 },
+    alpinePeaks: [
+      { x: 158, z: -68, baseY: 34, peakH: 48, r: 28 },  // Ost-Gipfel ("Stilfser Horn") mitten in der Gipfel-Schleife!
+      { x: -156, z: -66, baseY: 32, peakH: 44, r: 26 }  // West-Gipfel ("Ortlergipfel") am anderen Brückenende!
+    ],
+    sampleCount: 920,
+    halfWidth: 7.2,
     curbWidth: 1.2,
-    runoffWidth: 7.2,
-    wallOffset: 13.8,
+    runoffWidth: 6.4,
+    wallOffset: 12.6,
     offroadSurface: 'grass',
     offroadDrag: 0.54,
     offroadGrip: 0.52,
-    startPoint: [0, 118],
+    startPoint: [0, 136],
     controlPoints: [
       // Tal-Gerade & F1-Boxengasse (y = 0m)
-      [-136, 118, 0],
-      [-48, 118, 0],
-      [48, 118, 0],
-      [134, 118, 0],
-      // Steile Ost-Bergauffahrt (+0m -> +36m!)
-      [196, 110, 4],
-      [234, 70, 15],
-      [214, 28, 27],
-      [154, 22, 35],
-      // GIPFEL-GRAT (Terrasse 1, +39m..+44m: Blick frei hinab auf Serpentinen 2 & 3 direkt unter dir!)
-      [82, 22, 40],
-      [8, 22, 44],
-      [-68, 22, 42],
-      [-128, 20, 38],
-      // West-Gipfel-Kehre (Haarnadel hinab auf Terrasse 2)
-      [-168, -2, 33],
-      [-128, -26, 28],
-      // MITTEL-SERPENTINE (Terrasse 2, +28m -> +17m: Blick auf untere Serpentine unter dir!)
-      [-58, -26, 25],
-      [18, -26, 22],
-      [92, -26, 19],
-      [142, -28, 16],
-      // Ost-Mittel-Kehre (Haarnadel hinab auf Terrasse 3)
-      [182, -50, 13],
-      [142, -74, 10],
-      // UNTERE TAL-SERPENTINE (Terrasse 3, +10m -> +4m vor Schneegipfel-Kulisse!)
-      [72, -74, 9],
-      [-8, -74, 7],
-      [-92, -74, 5],
-      [-164, -70, 4],
-      // Weite West-Talfahrt zurück ins Tal (y = 4m -> 0m)
-      [-236, -34, 2.5],
-      [-242, 44, 1.0],
-      [-208, 106, 0.2]
+      [-132, 136, 0],
+      [-44, 136, 0],
+      [44, 136, 0],
+      [132, 136, 0],
+      // Kurvige Ost-Bergauffahrt mit alpinen S-Schikanen (0m -> +40m!)
+      [196, 128, 4],
+      [242, 92, 13],
+      [212, 46, 22],
+      [252, 0, 31],
+      [234, -52, 40],
+      // BERG 1: EINMAL UM DIE GIPFELSPITZE ("Stilfser Horn", +48m!)
+      [186, -112, 48],
+      [118, -104, 46],
+      [84, -62, 44],
+      // HOCHALPEN-SCHLUCHTBRÜCKE ZU BERG 2 (+45m über -12m Gletscherschlucht!)
+      [38, -62, 44.6],
+      [-4, -62, 45.0],
+      [-48, -62, 44.6],
+      [-86, -62, 44],
+      // BERG 2: UM DEN WEST-GIPFEL ("Ortlergipfel", +44m -> +32m!)
+      [-124, -106, 42],
+      [-194, -102, 38],
+      [-236, -54, 32],
+      // ALPEN-FELSTUNNEL (Lawinengalerie an der Westwand, +32m -> +19m!)
+      [-244, -4, 26],
+      [-224, 42, 19],
+      // KURVIGE SERPENTINEN-TALFAHRT (Blick hinauf zur Brücke & hinab zu den unteren Kehren!)
+      [-152, 20, 16],
+      [-70, 2, 14],
+      [16, 16, 12],
+      [104, 6, 10],
+      [144, 36, 7],
+      [94, 64, 5],
+      [8, 56, 3],
+      [-86, 66, 1.5],
+      [-172, 82, 0.8],
+      [-194, 120, 0.2]
     ],
-    pitControlPoints: makeStraightPitPoints(118, 7.4, 118, 0),
+    pitControlPoints: makeStraightPitPoints(136, 7.2, 114, 0),
     pitHalfWidth: 3.3,
     pitApronWidth: 5.8,
     env: {
-      skyColor: 0x6caee6,
-      fogColor: 0x9ec8ed,
-      groundColor: 0x458b3d,
-      asphaltColor: '#373d47',
+      skyColor: 0x62a8e5,
+      fogColor: 0x9ac6ec,
+      groundColor: 0x3e873e,
+      asphaltColor: '#363c46',
       curbA: '#ef4444',
       curbB: '#f8fafc',
-      runoffColor: 0x4b5563,
-      gravelColor: 0x9ca3af,
-      wallColorA: 0xe2e8f0,
+      runoffColor: 0x475569,
+      gravelColor: 0x94a3b8,
+      wallColorA: 0xf1f5f9,
       wallColorB: 0xef4444
     }
   },
@@ -2229,6 +2239,26 @@ export function getTerrainHeight(track, x, z) {
     const pt = Math.max(0, Math.min(1, (distPit - 15) / 19));
     const ps = pt * pt * (3 - 2 * pt);
     y = -0.52 * (1 - ps) + y * ps;
+  }
+
+  // Deep dramatic V-shaped Glacial Gorge carved straight underneath the High Alpine Arch Bridge!
+  if (track.alpineGorge) {
+    const g = track.alpineGorge;
+    const gx = Math.abs(x - g.centerX) / g.halfSpanX;
+    const gz = Math.abs(z - g.centerZ) / g.halfSpanZ;
+    if (gx < 1.15 && gz < 1.15) {
+      const fx = 1 - Math.min(1, Math.max(0, (gx - 0.15) / 1.0));
+      const fz = 1 - Math.min(1, Math.max(0, (gz - 0.15) / 1.0));
+      const sx = fx * fx * (3 - 2 * fx);
+      const sz = fz * fz * (3 - 2 * fz);
+      const carve = sx * sz;
+      y = y * (1 - carve) + g.floorY * carve;
+    }
+  }
+
+  // Dramatic extra alpine rise on the Two-Peak Pass northern skyline
+  if (track.isMountainPass && z < northRidgeZ + 8) {
+    y += Math.min(44, (northRidgeZ + 8 - z) * 0.34);
   }
 
   // Strict 3D camera sightline cap: southern foreground NEVER rises in front of main track OR any branch!
