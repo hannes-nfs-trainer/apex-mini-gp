@@ -23,8 +23,9 @@ export class GameRenderer {
       powerPreference: 'high-performance',
       alpha: false
     });
-    // Capped at DPR 2 for crisp 60 FPS on iPhone 13 mini
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // Optimal DPR cap keeps 60/120 FPS rock-steady on both Retina Mac & iPhone without GPU fill-rate stutter!
+    const maxDpr = Math.min(w, h) <= 500 ? 1.75 : 1.5;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(w, h, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = false;
@@ -90,6 +91,10 @@ export class GameRenderer {
     this._projVec = new THREE.Vector3();
     this._dummy = new THREE.Object3D();
     this._tempColor = new THREE.Color();
+    this._carById = new Map();
+    this._renderPosById = new Map();
+    this._lastWetVisual = -1;
+    this._lastCloudVisual = -1;
 
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
@@ -102,7 +107,8 @@ export class GameRenderer {
     if (w <= 0 || h <= 0) return;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const maxDpr = Math.min(w, h) <= 500 ? 1.75 : 1.5;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(w, h, false);
   }
 
@@ -346,6 +352,8 @@ export class GameRenderer {
     this.pitArrowMaterials = [];
     this.roadAsphaltMats = [];
     this.pitCrewRigs = [];
+    this._lastWetVisual = -1;
+    this._lastCloudVisual = -1;
     if (this.rainMesh) this.rainMesh.visible = false;
     if (this.rivalMarker) this.rivalMarker.visible = false;
     this.playerPitBeacon = null;
@@ -458,13 +466,13 @@ export class GameRenderer {
     if (skirtL) group.add(new THREE.Mesh(skirtL, skirtMat));
     if (skirtR) group.add(new THREE.Mesh(skirtR, skirtMat));
 
-    // 3. Runoff shoulders following exact 3D elevation (flush -0.02m shoulder, strictly inside smooth barriers!)
+    // 3. Runoff shoulders following exact 3D elevation (flush -0.08m shoulder, strictly inside smooth barriers!)
     if (track.theme === 'classic' || track.theme === 'eifel' || track.theme === 'park' || track.theme === 'sakura' || track.theme === 'brazil') {
       const runoffGeo = createRibbonGeometry(
         track.samples, true,
         -(track.halfWidth + track.curbWidth + 4.2),
         track.halfWidth + track.curbWidth + 4.2,
-        -0.02, 20, true
+        -0.08, 20, true
       );
       group.add(new THREE.Mesh(runoffGeo, new THREE.MeshLambertMaterial({ color: env.runoffColor })));
       this._buildGravelTraps(group, track, env.gravelColor);
@@ -473,12 +481,12 @@ export class GameRenderer {
         track.samples, true,
         -(track.halfWidth + track.curbWidth + 7.5),
         track.halfWidth + track.curbWidth + 7.5,
-        -0.02, 24, true
+        -0.08, 24, true
       );
       group.add(new THREE.Mesh(sandGeo, new THREE.MeshLambertMaterial({ color: env.runoffColor })));
     }
 
-    // 3. Left & Right Curbs (y = 0.025 — sleek 2.5cm bevel flush alongside asphalt!)
+    // 3. Left & Right Curbs (y = 0.016 — sleek bevel flush alongside asphalt, zero z-fighting on steep climbs!)
     const curbTex = createCurbTexture(env.curbA, env.curbB);
     this.trackResources.textures.push(curbTex);
     const curbMat = new THREE.MeshLambertMaterial({ map: curbTex });
@@ -487,13 +495,13 @@ export class GameRenderer {
       track.samples, true,
       -(track.halfWidth + track.curbWidth),
       -track.halfWidth + 0.15,
-      0.025, 5.4
+      0.016, 5.4
     );
     const rightCurbGeo = createRibbonGeometry(
       track.samples, true,
       track.halfWidth - 0.15,
       track.halfWidth + track.curbWidth,
-      0.025, 5.4
+      0.016, 5.4
     );
     group.add(new THREE.Mesh(leftCurbGeo, curbMat));
     group.add(new THREE.Mesh(rightCurbGeo, curbMat));
@@ -748,7 +756,7 @@ export class GameRenderer {
       track.pitSamples,
       track.pitHalfWidth,
       track.pitApronWidth,
-      0.044,
+      0.032,
       10
     );
     group.add(new THREE.Mesh(pitGeo, pitAsphaltMat));
@@ -1467,7 +1475,7 @@ export class GameRenderer {
     const deckUnderMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
     const lampMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
 
-    const deckHalf = track.halfWidth + track.curbWidth + 1.2;
+    const deckHalf = Math.max(track.halfWidth + track.curbWidth + 1.2, track.wallOffset + 0.55);
     const spanLen = b.maxX - b.minX;
     const midX = (b.minX + b.maxX) * 0.5;
     const deckY = bridgePts[Math.floor(bridgePts.length * 0.5)].y || 44.5;
@@ -1508,12 +1516,13 @@ export class GameRenderer {
         }
       }
 
-      // Massive Alpine stone bridge abutment towers at both canyon rims
+      // Massive Alpine stone bridge abutment towers at both canyon rims (solid!)
       for (const endX of [b.minX - 4, b.maxX + 4]) {
         const abutH = deckY - b.floorY + 2;
         const abut = new THREE.Mesh(new THREE.BoxGeometry(8.5, abutH, 3.6), stoneMat);
         abut.position.set(endX, b.floorY + abutH * 0.5, b.z + sideZ);
         group.add(abut);
+        track.sceneryObstacles.push({ type: 'box', kind: 'building', x: endX, z: b.z + sideZ, hx: 4.25, hz: 1.8, rotY: 0 });
       }
 
       // Sleek low steel Alpine bridge handrail + warm amber deck beacons (ZERO overhead occlusion!)
@@ -1601,15 +1610,25 @@ export class GameRenderer {
           pillar.add(lamp);
         }
         group.add(pillar);
+        track.sceneryObstacles.push({
+          type: 'box',
+          kind: 'building',
+          x: px,
+          z: pz,
+          hx: isPortal ? 1.45 : 0.80,
+          hz: isPortal ? 1.65 : 0.95,
+          rotY
+        });
       }
 
-      // Dramatic rugged mountain rock cliff rising on the outer WEST side of the gallery (zero camera occlusion!)
+      // Dramatic rugged mountain rock cliff rising on the outer WEST side of the gallery (solid!)
       const cliffX = s.x + s.nx * (offR + 7.5);
       const cliffZ = s.z + s.nz * (offR + 7.5);
       const cliff = new THREE.Mesh(new THREE.ConeGeometry(8.5, 18 + (idx % 3) * 4, 6), rockMat);
       cliff.position.set(cliffX, (s.y || 0) + 6, cliffZ);
       cliff.rotation.y = idx * 0.9;
       group.add(cliff);
+      track.sceneryObstacles.push({ type: 'circle', kind: 'rock', x: cliffX, z: cliffZ, r: 6.2 });
     }
   }
 
@@ -1644,10 +1663,11 @@ export class GameRenderer {
       group.add(peak);
     };
 
-    // 1) The TWO central Summit Peaks you literally loop AROUND!
+    // 1) The TWO central Summit Peaks you literally loop AROUND (solid!)
     if (track.alpinePeaks) {
       track.alpinePeaks.forEach((pk, idx) => {
         addAlpinePeak(pk.x, pk.baseY - 14, pk.z, pk.r, pk.peakH + 14, idx * 1.1);
+        track.sceneryObstacles.push({ type: 'circle', kind: 'rock', x: pk.x, z: pk.z, r: pk.r * 0.72 });
       });
     }
 
@@ -1691,9 +1711,10 @@ export class GameRenderer {
       snowRoof.position.y = 6.0;
       chalet.add(walls, roof, snowRoof);
       group.add(chalet);
+      track.sceneryObstacles.push({ type: 'box', kind: 'building', x: cx, z: cz, hx: 4.8, hz: 3.45, rotY: crot });
     }
 
-    // 4) Dense Alpine Pine Trees & Granite Boulders across slopes (strictly sightline-safe!)
+    // 4) Dense Alpine Pine Trees & Granite Boulders across slopes (100% solid & sightline-safe!)
     const pineGeoLow = new THREE.ConeGeometry(2.6, 5.2, 6);
     const pineGeoTop = new THREE.ConeGeometry(1.8, 4.0, 6);
     const trunkGeo = new THREE.CylinderGeometry(0.35, 0.5, 2.0, 5);
@@ -1718,6 +1739,7 @@ export class GameRenderer {
         rock.position.set(tx, ty + sc * 0.6, tz);
         rock.rotation.set(i * 0.4, i * 0.9, 0);
         group.add(rock);
+        track.sceneryObstacles.push({ type: 'circle', kind: 'rock', x: tx, z: tz, r: 2.0 * sc });
       } else {
         // Multi-tiered Alpine conifer pine tree!
         const tree = new THREE.Group();
@@ -1732,6 +1754,7 @@ export class GameRenderer {
         c2.position.y = 6.6;
         tree.add(trk, c1, c2);
         group.add(tree);
+        track.sceneryObstacles.push({ type: 'circle', kind: 'tree', x: tx, z: tz, r: 1.05 * sc });
       }
     }
   }
@@ -1773,6 +1796,15 @@ export class GameRenderer {
         lamp.position.set(off > 0 ? -0.42 : 0.42, 2.0, 0);
         post.add(col, lamp);
         group.add(post);
+        track.sceneryObstacles.push({
+          type: 'box',
+          kind: 'building',
+          x: px,
+          z: pz,
+          hx: 0.45,
+          hz: isPortal ? 0.75 : 0.42,
+          rotY
+        });
       }
     }
   }
@@ -2205,6 +2237,7 @@ export class GameRenderer {
       head.position.set(0, 12.6, 0.8);
       pylon.add(pole, head);
       group.add(pylon);
+      track.sceneryObstacles.push({ type: 'circle', kind: 'bollard', x: px, z: pz, r: 0.75 });
     }
   }
 
@@ -2301,6 +2334,7 @@ export class GameRenderer {
       );
       board.position.set(sign.x, sign.y, sign.z);
       group.add(board);
+      track.sceneryObstacles.push({ type: 'box', kind: 'building', x: sign.x, z: sign.z, hx: sign.w * 0.5, hz: 0.85, rotY: 0 });
     }
 
     // 5. Midnight Shibuya Neon Skyscrapers rising dramatically behind Rooftop Deck 4 & far East/West!
@@ -3085,14 +3119,16 @@ export class GameRenderer {
       this.ferrisWheel.rotation.z = this.animTime * 0.22;
     }
 
-    // Update all 8 cars with silky 3D sub-frame interpolation (position, elevation, pitch, heading!)
-    const carById = new Map();
-    const renderPosById = new Map();
+    // Update all 8 cars with silky 3D sub-frame interpolation (zero per-frame Map/Object allocations!)
+    const carById = this._carById;
+    const renderPosById = this._renderPosById;
+    carById.clear();
     let playerRenderX = playerCar ? playerCar.x : 0;
     let playerRenderY = playerCar ? (playerCar.y || 0) : 0;
     let playerRenderZ = playerCar ? playerCar.z : 0;
 
-    for (const car of cars) {
+    for (let ci = 0; ci < cars.length; ci++) {
+      const car = cars[ci];
       carById.set(car.id, car);
       const rig = this.carMeshes.get(car.id);
       if (!rig) continue;
@@ -3112,7 +3148,13 @@ export class GameRenderer {
       const rLift = car.prevPitLift + (car.pitLift - car.prevPitLift) * tAlpha;
       const rWheelPull = (car.prevPitWheelPull || 0) + ((car.pitWheelPull || 0) - (car.prevPitWheelPull || 0)) * tAlpha;
 
-      renderPosById.set(car.id, { x: rx, y: ry, z: rz, heading: rHeading });
+      let posSlot = renderPosById.get(car.id);
+      if (!posSlot) {
+        posSlot = { x: rx, y: ry, z: rz, heading: rHeading };
+        renderPosById.set(car.id, posSlot);
+      } else {
+        posSlot.x = rx; posSlot.y = ry; posSlot.z = rz; posSlot.heading = rHeading;
+      }
 
       if (car === playerCar) {
         playerRenderX = rx;
@@ -3145,8 +3187,9 @@ export class GameRenderer {
         rig.brakeGlowMat.opacity = brakeHeat;
       }
 
-      // Live tire-compound Pirelli sidewall color (Soft Red / Hard White / Wet Blue)!
-      if (rig.ringMat && car.tireCompound && TIRE_COMPOUNDS[car.tireCompound]) {
+      // Live tire-compound Pirelli sidewall color (cached so zero per-frame hex string parsing!)
+      if (rig.ringMat && car.tireCompound && car.tireCompound !== rig.lastCompound && TIRE_COMPOUNDS[car.tireCompound]) {
+        rig.lastCompound = car.tireCompound;
         rig.ringMat.color.set(TIRE_COMPOUNDS[car.tireCompound].color);
       }
 
@@ -3727,27 +3770,31 @@ export class GameRenderer {
     const w = Math.max(0, Math.min(1, weather?.wetness || 0));
     const cloud = Math.max(w, weather?.state === 'warning' ? 0.38 : 0);
 
-    // Darken sky, fog & sunlight subtly when storm clouds / rain move in
-    const stormSky = this._baseEnvColors.isNight ? 0x060b18 : 0x3b4d63;
-    const stormFog = this._baseEnvColors.isNight ? 0x0a1326 : 0x4b6078;
-    this._tempColor.setHex(stormSky);
-    if (this.scene.background && this.scene.background.isColor) {
-      this.scene.background.copy(this._baseEnvColors.sky).lerp(this._tempColor, cloud * 0.72);
-    }
-    if (this.scene.fog) {
-      this._tempColor.setHex(stormFog);
-      this.scene.fog.color.copy(this._baseEnvColors.fog).lerp(this._tempColor, cloud * 0.75);
-    }
-    this.hemiLight.intensity = this._baseEnvColors.hemiInt * (1 - cloud * 0.24);
-    this.dirLight.intensity = this._baseEnvColors.dirInt * (1 - cloud * 0.38);
+    // Update sky/fog/asphalt materials ONLY when weather changes (avoids 60Hz material state churn on dry races!)
+    if (Math.abs(w - this._lastWetVisual) > 0.004 || Math.abs(cloud - this._lastCloudVisual) > 0.004) {
+      this._lastWetVisual = w;
+      this._lastCloudVisual = cloud;
+      const stormSky = this._baseEnvColors.isNight ? 0x060b18 : 0x3b4d63;
+      const stormFog = this._baseEnvColors.isNight ? 0x0a1326 : 0x4b6078;
+      this._tempColor.setHex(stormSky);
+      if (this.scene.background && this.scene.background.isColor) {
+        this.scene.background.copy(this._baseEnvColors.sky).lerp(this._tempColor, cloud * 0.72);
+      }
+      if (this.scene.fog) {
+        this._tempColor.setHex(stormFog);
+        this.scene.fog.color.copy(this._baseEnvColors.fog).lerp(this._tempColor, cloud * 0.75);
+      }
+      this.hemiLight.intensity = this._baseEnvColors.hemiInt * (1 - cloud * 0.24);
+      this.dirLight.intensity = this._baseEnvColors.dirInt * (1 - cloud * 0.38);
 
-    // Slick reflective wet-asphalt sheen!
-    for (let i = 0; i < this.roadAsphaltMats.length; i++) {
-      const mat = this.roadAsphaltMats[i];
-      mat.shininess = 10 + w * 86;
-      mat.specular.setRGB(0.06 + w * 0.42, 0.09 + w * 0.54, 0.16 + w * 0.72);
-      const shade = 1 - w * 0.22;
-      mat.color.setRGB(shade, shade, shade + w * 0.05);
+      // Slick reflective wet-asphalt sheen!
+      for (let i = 0; i < this.roadAsphaltMats.length; i++) {
+        const mat = this.roadAsphaltMats[i];
+        mat.shininess = 10 + w * 86;
+        mat.specular.setRGB(0.06 + w * 0.42, 0.09 + w * 0.54, 0.16 + w * 0.72);
+        const shade = 1 - w * 0.22;
+        mat.color.setRGB(shade, shade, shade + w * 0.05);
+      }
     }
 
     // Recycled 3D Rain streaks around the camera target (zero GC allocations -> 60 FPS on iPhone!)
@@ -4149,7 +4196,8 @@ function buildSolidBarrierGeometry(track, samples, closed, side, minRoadClear, h
   for (let i = 0; i < n; i++) {
     const s = samples[i];
     const baseOff = side > 0 ? (s.wallOffPos ?? track.wallOffset) : (s.wallOffNeg ?? track.wallOffset);
-    const d = baseOff + 0.35;
+    // Exact 1:1 visual alignment with physics wall limit (sideWallOff - carRadius) -> ZERO air gap!
+    const d = baseOff;
     pts[i] = {
       x: s.x + s.nx * side * d,
       z: s.z + s.nz * side * d,
@@ -4158,11 +4206,11 @@ function buildSolidBarrierGeometry(track, samples, closed, side, minRoadClear, h
     };
   }
 
-  // 2) Tangential relaxation passes remove ANY micro-fold on extreme hairpins
-  //    while strictly clamping away from the asphalt/curb edge!
+  // 2) Micro-fold safety ONLY if an actual fold occurs (never pulls uniform corner barriers inward!)
   const startIdx = closed ? 0 : 1;
   const endIdx = closed ? n : n - 1;
-  for (let pass = 0; pass < 14; pass++) {
+  for (let pass = 0; pass < 8; pass++) {
+    let anyFold = false;
     const nextPts = pts.map((p) => ({ ...p }));
     for (let i = startIdx; i < endIdx; i++) {
       const iPrev = closed ? (i - 1 + n) % n : i - 1;
@@ -4174,12 +4222,12 @@ function buildSolidBarrierGeometry(track, samples, closed, side, minRoadClear, h
 
       const d1 = (curr.x - prev.x) * s.tx + (curr.z - prev.z) * s.tz;
       const d2 = (next.x - curr.x) * s.tx + (next.z - curr.z) * s.tz;
-      if (d1 < 0.45 || d2 < 0.45 || pass < 4) {
-        const blend = d1 < 0.15 || d2 < 0.15 ? 0.52 : 0.25;
+      if (d1 < 0.18 || d2 < 0.18) {
+        anyFold = true;
+        const blend = d1 < 0.08 || d2 < 0.08 ? 0.48 : 0.24;
         let rx = curr.x * (1 - blend) + (prev.x + next.x) * 0.5 * blend;
         let rz = curr.z * (1 - blend) + (prev.z + next.z) * 0.5 * blend;
 
-        // Enforce strict clearance from road/curb so relaxation NEVER pulls the wall onto the curb!
         const lat = (rx - s.x) * s.nx + (rz - s.z) * s.nz;
         if (lat * side < minRoadClear) {
           const push = minRoadClear - lat * side;
@@ -4190,6 +4238,7 @@ function buildSolidBarrierGeometry(track, samples, closed, side, minRoadClear, h
         nextPts[i].z = rz;
       }
     }
+    if (!anyFold) break;
     for (let i = 0; i < n; i++) pts[i] = nextPts[i];
   }
 
@@ -4274,6 +4323,7 @@ function buildSolidBarrierGeometry(track, samples, closed, side, minRoadClear, h
   }
 
   // Solid End Caps wherever a continuous wall opens for Pit Lane or Branch Y-junction!
+  // Also register solid colliders at every open wall tip so you NEVER clip through a barrier end like air!
   for (let i = 0; i < segCount; i++) {
     if (!activeSeg[i]) continue;
     const prevIdx = closed ? (i - 1 + segCount) % segCount : i - 1;
@@ -4281,11 +4331,13 @@ function buildSolidBarrierGeometry(track, samples, closed, side, minRoadClear, h
     if (prevIdx < 0 || !activeSeg[prevIdx]) {
       const p = pts[i], o = outerPts[i];
       pushQuad(p.x, yBots[i], p.z, o.x, yBots[i], o.z, p.x, p.y + height, p.z, o.x, p.y + height, o.z, 0, 0.2);
+      track.sceneryObstacles.push({ type: 'circle', kind: 'bollard', x: (p.x + o.x) * 0.5, z: (p.z + o.z) * 0.5, r: thickness * 0.55 });
     }
     if (nextIdx >= segCount || !activeSeg[nextIdx]) {
       const idxE = (i + 1) % n;
       const p = pts[idxE], o = outerPts[idxE];
       pushQuad(o.x, yBots[idxE], o.z, p.x, yBots[idxE], p.z, o.x, p.y + height, o.z, p.x, p.y + height, p.z, 0, 0.2);
+      track.sceneryObstacles.push({ type: 'circle', kind: 'bollard', x: (p.x + o.x) * 0.5, z: (p.z + o.z) * 0.5, r: thickness * 0.55 });
     }
   }
 

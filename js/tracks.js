@@ -185,8 +185,8 @@ function smoothCurvatureArray(samples, closed, passes = 6) {
 }
 
 /**
- * Computes smooth, self-intersection-free barrier offsets on both sides (+n and -n)
- * so tight hairpins & steep curves NEVER fold, pinch, or clip onto the road!
+ * Computes smooth, UNIFORM, self-intersection-free barrier offsets on both sides (+n and -n)
+ * so EVERY corner (inside & outside) keeps the same consistent distance from the road edge!
  * Used identically by both physics (queryTrackSurface) and 3D barrier renderer (1:1 alignment).
  */
 function attachBarrierOffsets(samples, closed, targetWallOffset, minWallOffset) {
@@ -202,7 +202,8 @@ function attachBarrierOffsets(samples, closed, targetWallOffset, minWallOffset) 
       const kEff = side * kRaw > side * kSm ? kRaw : kSm;
       let off = targetWallOffset;
       if (kEff * side > 0.002) {
-        const safeInner = 0.62 / Math.abs(kEff);
+        // 0.80 / |k| avoids folding while preserving uniform clearance around every curve!
+        const safeInner = 0.80 / Math.abs(kEff);
         off = Math.min(off, safeInner);
       }
       // Prevent barrier from ever crossing a non-adjacent parallel leg of a tight hairpin!
@@ -216,18 +217,17 @@ function attachBarrierOffsets(samples, closed, targetWallOffset, minWallOffset) 
           const dz = samples[j].z - s.z;
           const d2 = dx * dx + dz * dz;
           if (d2 >= maxProbe2) continue;
-          // Only clamp if sample j lies on THIS side of sample i!
           const latToJ = (dx * s.nx + dz * s.nz) * side;
           if (latToJ > 0) {
-            const safeMid = Math.sqrt(d2) * 0.5 - 1.4;
+            const safeMid = Math.sqrt(d2) * 0.5 - 1.3;
             if (safeMid < off) off = safeMid;
           }
         }
       }
       raw[i] = Math.max(minWallOffset, off);
     }
-    // 10 circular/clamped smoothing passes give fluid F1 barrier arcs around hairpins!
-    for (let p = 0; p < 10; p++) {
+    // Gentle smoothing passes ensure silky transitions without pulling uniform corners inward
+    for (let p = 0; p < 6; p++) {
       for (let i = 0; i < n; i++) {
         const iM1 = closed ? (i - 1 + n) % n : Math.max(0, i - 1);
         const iP1 = closed ? (i + 1) % n : Math.min(n - 1, i + 1);
@@ -1777,19 +1777,36 @@ export function buildTrack(trackId) {
     return builtTrackCache.get(trackId);
   }
   const def = TRACK_DEFS.find((t) => t.id === trackId) || TRACK_DEFS[0];
-  const minTurnRadius = def.halfWidth + def.curbWidth + 7.5;
+
+  // Widen all roads gently (+1.6u halfWidth = +3.2u total width) for cleaner side-by-side racing & drifting!
+  const widthBoost = 1.6;
+  const halfWidth = def.halfWidth + widthBoost;
+  const isTightWallTheme =
+    def.theme === 'harbor' || def.theme === 'night' || def.theme === 'garage' || !!def.isMountainPass;
+  // Uniform, consistent barrier clearance past outer curb on ALL corners (inside & outside) and straights!
+  const uniformCornerGap = isTightWallTheme ? 2.4 : 3.8;
+  const wallOffset = halfWidth + def.curbWidth + uniformCornerGap;
+  const runoffWidth = Math.max(def.runoffWidth || 6.0, uniformCornerGap + 2.4);
+
+  // Ensure spline minimum turn radius comfortably supports the uniform barrier offset without pinching corners!
+  const minTurnRadius = Math.max(halfWidth + def.curbWidth + 7.5, wallOffset + 5.6);
   const sampleCount = def.sampleCount || SAMPLE_COUNT;
   const { samples: rawSamples, totalLength } = sampleClosedSpline(def.controlPoints, sampleCount, minTurnRadius);
   const samples = alignStartIndex(rawSamples, totalLength, def.startPoint[0], def.startPoint[1]);
-  const pit = sampleOpenSpline(def.pitControlPoints, PIT_SAMPLE_COUNT);
+
+  // Shift pit control points outward by the exact road widening so Pit Lane & Pit Wall stay 1:1 aligned!
+  const shiftedPitPts = def.pitControlPoints.map(([px, pz]) => [px, pz - widthBoost]);
+  const pit = sampleOpenSpline(shiftedPitPts, PIT_SAMPLE_COUNT);
   const pitBoxes = buildPitBoxes(pit.samples);
 
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  let hasElevation = false;
   for (const p of samples) {
     if (p.x < minX) minX = p.x;
     if (p.x > maxX) maxX = p.x;
     if (p.z < minZ) minZ = p.z;
     if (p.z > maxZ) maxZ = p.z;
+    if (Math.abs(p.y || 0) > 0.05) hasElevation = true;
   }
   // Include pit complex & team garages inside track bounds so water/ridges NEVER clip garages on CW circuits!
   for (const b of pitBoxes) {
@@ -1808,6 +1825,11 @@ export function buildTrack(trackId) {
 
   const track = {
     ...def,
+    halfWidth,
+    wallOffset,
+    runoffWidth,
+    pitControlPoints: shiftedPitPts,
+    hasElevation,
     samples,
     sampleCount: samples.length,
     totalLength,
@@ -1828,18 +1850,19 @@ export function buildTrack(trackId) {
     sceneryObstacles: []
   };
 
-  // Attach smooth, non-folding per-sample barrier offsets (1:1 synced between physics & 3D walls!)
-  attachBarrierOffsets(track.samples, true, track.wallOffset, track.halfWidth + track.curbWidth + 1.15);
+  // Attach smooth, uniform, non-folding per-sample barrier offsets (1:1 synced between physics & 3D walls!)
+  attachBarrierOffsets(track.samples, true, track.wallOffset, track.halfWidth + track.curbWidth + 1.8);
 
   if (Array.isArray(def.branches) && def.branches.length > 0) {
     track.branches = buildTrackBranches(track, def.branches);
     for (const br of track.branches) {
-      attachBarrierOffsets(br.samples, false, br.wallOffset, br.halfWidth + br.curbWidth + 1.0);
+      attachBarrierOffsets(br.samples, false, br.wallOffset, br.halfWidth + br.curbWidth + 1.6);
       for (const p of br.samples) {
         if (p.x < track.bounds.minX) track.bounds.minX = p.x;
         if (p.x > track.bounds.maxX) track.bounds.maxX = p.x;
         if (p.z < track.bounds.minZ) track.bounds.minZ = p.z;
         if (p.z > track.bounds.maxZ) track.bounds.maxZ = p.z;
+        if (Math.abs(p.y || 0) > 0.05) track.hasElevation = true;
       }
     }
     track.bounds.width = track.bounds.maxX - track.bounds.minX;
@@ -1868,7 +1891,16 @@ export function buildTrack(trackId) {
  */
 function buildTrackBranches(track, branchDefs) {
   const built = [];
-  for (const bd of branchDefs) {
+  for (const bdRaw of branchDefs) {
+    // Slightly widen branches too (+1.2u halfWidth) with clean uniform wall margin (+2.2u past curb)
+    const brHalfWidth = bdRaw.halfWidth + 1.2;
+    const brCurb = bdRaw.curbWidth || 1.0;
+    const bd = {
+      ...bdRaw,
+      halfWidth: brHalfWidth,
+      curbWidth: brCurb,
+      wallOffset: brHalfWidth + brCurb + 2.2
+    };
     const startS = bd.startU * track.totalLength;
     const endS = bd.endU * track.totalLength;
     const sStart = sampleTrackAtS(track, startS);
@@ -2053,13 +2085,25 @@ function populateTrackObstacles(track) {
     x: wallMidX,
     z: wallMidZ,
     hx: wallLen * 0.5,
-    hz: 0.45,
+    hz: 0.68,
     rotY: 0
   });
 
   // Solid F1 Pit-Entry & Pit-Exit Bollards capping the ends of the Pit Wall
-  obs.push({ type: 'circle', kind: 'bollard', x: wallStart.x, z: wallMidZ, r: 0.72 });
-  obs.push({ type: 'circle', kind: 'bollard', x: wallEnd.x, z: wallMidZ, r: 0.72 });
+  obs.push({ type: 'circle', kind: 'bollard', x: wallStart.x, z: wallMidZ, r: 0.78 });
+  obs.push({ type: 'circle', kind: 'bollard', x: wallEnd.x, z: wallMidZ, r: 0.78 });
+
+  // Solid Branch Fork Divider Island Bollards (so cars NEVER drive through the glowing fork splitter marker!)
+  if (track.branches && track.branches.length > 0) {
+    for (const br of track.branches) {
+      if (!br.forkNoseSample) continue;
+      const ns = br.forkNoseSample;
+      const noseSide = -(br.side || -1);
+      const nx = ns.x + ns.nx * noseSide * (br.halfWidth + br.curbWidth + 1.4);
+      const nz = ns.z + ns.nz * noseSide * (br.halfWidth + br.curbWidth + 1.4);
+      obs.push({ type: 'circle', kind: 'bollard', x: nx, z: nz, r: 1.05 });
+    }
+  }
 
   // 2. 8 Solid Team Pit Garages (north wall of pit complex)
   for (const box of track.pitBoxes) {
@@ -2394,38 +2438,12 @@ export function queryPitLane(track, x, z) {
 }
 
 /**
- * Exact 3D triangle height of a rendered quad-ribbon (identical vertices to createRibbonGeometry in renderer.js!)
- * -> Matches the GPU asphalt/curb triangles to 0.000m even on steep curved climbs, hairpins & spiral ramps!
+ * Zero-allocation exact 3D triangle height of a rendered quad-ribbon (identical vertices to createRibbonGeometry!)
  */
 function sampleRibbonMeshY(samples, closed, centerIdx, leftOff, rightOff, yOff, x, z) {
   const n = samples.length;
   const segCount = closed ? n : n - 1;
   let bestY = -Infinity;
-
-  const evalTri = (ax, ay, az, bx, by, bz, cx, cy, cz) => {
-    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-    if (Math.abs(d) < 1e-8) return;
-    const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
-    if (l1 < -0.002) return;
-    const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
-    if (l2 < -0.002) return;
-    const l3 = 1 - l1 - l2;
-    if (l3 < -0.002) return;
-    const y = l1 * ay + l2 * by + l3 * cy;
-    if (y > bestY) bestY = y;
-  };
-
-  const clampOffsets = (s) => {
-    let lo = leftOff;
-    let ro = rightOff;
-    const k = s.smoothCurvature ?? s.curvature ?? 0;
-    if (Math.abs(k) > 0.002) {
-      const maxInner = 0.72 / Math.abs(k);
-      if (k > 0 && ro > maxInner) ro = Math.max(lo + 0.25, maxInner);
-      if (k < 0 && lo < -maxInner) lo = Math.min(ro - 0.25, -maxInner);
-    }
-    return [lo, ro];
-  };
 
   for (let off = -3; off <= 2; off++) {
     let i = centerIdx + off;
@@ -2437,8 +2455,27 @@ function sampleRibbonMeshY(samples, closed, centerIdx, leftOff, rightOff, yOff, 
     const iNext = (i + 1) % n;
     const s0 = samples[i];
     const s1 = samples[iNext];
-    const [lo0, ro0] = clampOffsets(s0);
-    const [lo1, ro1] = clampOffsets(s1);
+
+    let lo0 = leftOff, ro0 = rightOff;
+    const k0 = s0.smoothCurvature ?? s0.curvature ?? 0;
+    if (k0 > 0.002) {
+      const m = 0.72 / k0;
+      if (ro0 > m) ro0 = Math.max(lo0 + 0.25, m);
+    } else if (k0 < -0.002) {
+      const m = -0.72 / k0;
+      if (lo0 < -m) lo0 = Math.min(ro0 - 0.25, -m);
+    }
+
+    let lo1 = leftOff, ro1 = rightOff;
+    const k1 = s1.smoothCurvature ?? s1.curvature ?? 0;
+    if (k1 > 0.002) {
+      const m = 0.72 / k1;
+      if (ro1 > m) ro1 = Math.max(lo1 + 0.25, m);
+    } else if (k1 < -0.002) {
+      const m = -0.72 / k1;
+      if (lo1 < -m) lo1 = Math.min(ro1 - 0.25, -m);
+    }
+
     const e0L = (s0.yLeft ?? s0.y ?? 0) + yOff;
     const e0R = (s0.yRight ?? s0.y ?? 0) + yOff;
     const e1L = (s1.yLeft ?? s1.y ?? 0) + yOff;
@@ -2449,11 +2486,61 @@ function sampleRibbonMeshY(samples, closed, centerIdx, leftOff, rightOff, yOff, 
     const cx = s1.x + s1.nx * lo1, cz = s1.z + s1.nz * lo1;
     const dx = s1.x + s1.nx * ro1, dz = s1.z + s1.nz * ro1;
 
-    evalTri(ax, e0L, az, bx, e0R, bz, cx, e1L, cz);
-    evalTri(bx, e0R, bz, dx, e1R, dz, cx, e1L, cz);
+    // Triangle 1: (a, b, c)
+    let d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (d > 1e-8 || d < -1e-8) {
+      const invD = 1 / d;
+      const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) * invD;
+      if (l1 >= -0.002) {
+        const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) * invD;
+        if (l2 >= -0.002 && 1 - l1 - l2 >= -0.002) {
+          const y = l1 * e0L + l2 * e0R + (1 - l1 - l2) * e1L;
+          if (y > bestY) bestY = y;
+        }
+      }
+    }
+    // Triangle 2: (b, d, c)
+    d = (dz - cz) * (bx - cx) + (cx - dx) * (bz - cz);
+    if (d > 1e-8 || d < -1e-8) {
+      const invD = 1 / d;
+      const l1 = ((dz - cz) * (x - cx) + (cx - dx) * (z - cz)) * invD;
+      if (l1 >= -0.002) {
+        const l2 = ((cz - bz) * (x - cx) + (bx - cx) * (z - cz)) * invD;
+        if (l2 >= -0.002 && 1 - l1 - l2 >= -0.002) {
+          const y = l1 * e0R + l2 * e1R + (1 - l1 - l2) * e1L;
+          if (y > bestY) bestY = y;
+        }
+      }
+    }
   }
 
   return bestY > -1e8 ? bestY : null;
+}
+
+/**
+ * Ultra-fast zero-allocation 3D ground height lookup for a wheel/corner point (x, z).
+ * Avoids full queryTrackSurface + getTerrainHeight loops -> eliminates per-frame GC micro-stutters!
+ */
+export function getFastSurfaceY(track, x, z, hintIndex = -1, activeBranch = null) {
+  if (!track.hasElevation) return 0.05;
+  const idx = findNearestSampleIndex(track.samples, x, z, hintIndex, 8);
+  const s0 = track.samples[idx];
+  let bestY = -Infinity;
+
+  const mainY = sampleRibbonMeshY(track.samples, true, idx, -track.halfWidth, track.halfWidth, 0.05, x, z);
+  if (mainY !== null && mainY > bestY) bestY = mainY;
+
+  if (activeBranch) {
+    const bq = queryBranch(activeBranch, x, z);
+    const brY = sampleRibbonMeshY(activeBranch.samples, false, bq.index, -activeBranch.halfWidth, activeBranch.halfWidth, 0.042, x, z);
+    if (brY !== null && brY > bestY) bestY = brY;
+  }
+
+  if (bestY > -1e8) return bestY;
+
+  // Smooth linear elevation interpolation right along track centerline slope (zero allocations!)
+  const along = (x - s0.x) * s0.tx + (z - s0.z) * s0.tz;
+  return (s0.y || 0) + (s0.slope || 0) * along + 0.025;
 }
 
 export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) {
@@ -2492,10 +2579,11 @@ export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) 
 
   const inPitCorridorX = x > track.pitSamples[0].x - 14 && x < track.pitSamples[track.pitSamples.length - 1].x + 14;
   const sideWallOff = lateral >= 0 ? (s0.wallOffPos ?? track.wallOffset) : (s0.wallOffNeg ?? track.wallOffset);
+  // 1:1 flush contact against visual 3D barrier inner face at sideWallOff (car radius = 1.48u)
   const mainWallLimit =
     lateral < 0 && inPitCorridorX
-      ? Math.max(sideWallOff - 1.35, Math.abs(track.samples[0].z - (track.pitCenterPoint.z - 10)))
-      : sideWallOff - 1.35;
+      ? Math.max(sideWallOff - 1.48, Math.abs(track.samples[0].z - (track.pitCenterPoint.z - 10)))
+      : sideWallOff - 1.48;
 
   // Check if car is driving on one of this circuit's alternate branching routes ("Abzweigungen")!
   let activeBranch = null;
@@ -2544,13 +2632,12 @@ export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) 
   let wallNx = 0;
   let wallNz = 0;
 
-  // Smooth continuous offroad height (ZERO cliffs between main road, gravel, barrier walls, or branching routes!)
+  // Smooth continuous offroad height (inside barrier corridor, terrain is strictly below road edge -> skip expensive full-track getTerrainHeight scan!)
   const smoothOffroadBetweenMainAndBranch = (mainY, brY, dMainEdge, dBrEdge) => {
     const dm = Math.max(0.01, dMainEdge);
     const db = Math.max(0.01, dBrEdge);
     const wBr = dm / (dm + db);
-    const blended = mainY * (1 - wBr) + brY * wBr - 0.02;
-    return Math.max(blended, getTerrainHeight(track, x, z));
+    return mainY * (1 - wBr) + brY * wBr - 0.02;
   };
 
   if (onPitRoad) {
@@ -2583,13 +2670,13 @@ export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) 
       const offY =
         absLat < mainWallLimit + 8
           ? smoothOffroadBetweenMainAndBranch(exactMainPt.y, exactBrPt.y, dMainEdge, dBrEdge)
-          : Math.max(exactBrPt.y - 0.02, getTerrainHeight(track, x, z));
+          : exactBrPt.y - 0.02;
       surfaceY = Math.max(offY, highestMainMeshY);
     }
 
     // ONLY hit branch wall if car is outside BOTH branch corridor AND main corridor -> ZERO invisible walls at forks!
     const bSideOff = bq.lateral >= 0 ? (bq.sample.wallOffPos ?? activeBranch.wallOffset) : (bq.sample.wallOffNeg ?? activeBranch.wallOffset);
-    const bWallLim = bSideOff - 1.35;
+    const bWallLim = bSideOff - 1.48;
     if (bq.absLat > bWallLim && absLat > mainWallLimit) {
       wallHit = true;
       wallPenetration = bq.absLat - bWallLim;
@@ -2606,7 +2693,7 @@ export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) 
       surfaceY = Math.max(mainExactCurbY, highestBranchMeshY);
     } else {
       surface = computeOffroadSurface(exactMainPt, lateral);
-      let offY = Math.max(exactMainPt.y - 0.02, getTerrainHeight(track, x, z));
+      let offY = exactMainPt.y - 0.02;
       // If standing on grass between main road & a nearby branch, smoothly blend their heights!
       if (track.branches && track.branches.length > 0) {
         const dMainEdge = absLat - (track.halfWidth + track.curbWidth);

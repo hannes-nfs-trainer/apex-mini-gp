@@ -114,6 +114,9 @@ class ApexMiniGP {
 
     this.accumulator = 0;
     this.lastFrameTime = performance.now();
+    this._sortedCars = [];
+    this._hudExtras = { sessionMode: 'race', weather: null, ghostData: null };
+    this._renderExtras = { weather: null, rivalDriverId: null, ghostPose: null };
 
     this.renderer.loadTrack(this.currentTrack);
     this.ui.renderMenu(this.saveData);
@@ -306,7 +309,7 @@ class ApexMiniGP {
       totalLaps: this.sessionMode === 'qualifying' ? 1 : this.sessionMode === 'timetrial' ? 999 : (s.totalLaps || 10),
       pitStopsEnabled: !isSolo && !!s.pitStopsEnabled,
       handlingMode: s.handlingMode || 'grip',
-      difficulty: s.difficulty || 'medium',
+      difficulty: s.difficulty || 'auto',
       startCompound: s.startCompound || 'soft',
       dynamicWeather: !isSolo && s.dynamicWeather !== false,
       qualifyingEnabled: !!s.qualifyingEnabled,
@@ -461,7 +464,7 @@ class ApexMiniGP {
   }
 
   _finishQualifying(playerLapTime) {
-    const diff = DIFFICULTY_PRESETS[this.saveData.settings.difficulty] || DIFFICULTY_PRESETS.medium;
+    const diff = DIFFICULTY_PRESETS[this.saveData.settings.difficulty] || DIFFICULTY_PRESETS.auto;
     // Realistic benchmark lap time for this track scaled by track length & difficulty
     const baseRef = (this.currentTrack.totalLength / (PHYSICS.maxSpeed * 0.80 * diff.paceMul));
     const entries = DRIVERS.map((d) => {
@@ -803,9 +806,12 @@ class ApexMiniGP {
 
     resolveCarCollisions(this.cars, this.currentTrack);
 
-    const sorted = [...this.cars].sort((a, b) => b.totalProgress - a.totalProgress);
-    for (let i = 0; i < sorted.length; i++) {
-      sorted[i].position = i + 1;
+    // Zero-allocation in-place race standings sort
+    this._sortedCars.length = this.cars.length;
+    for (let i = 0; i < this.cars.length; i++) this._sortedCars[i] = this.cars[i];
+    this._sortedCars.sort((a, b) => b.totalProgress - a.totalProgress);
+    for (let i = 0; i < this._sortedCars.length; i++) {
+      this._sortedCars[i].position = i + 1;
     }
 
     const p = this.playerCar;
@@ -972,7 +978,9 @@ class ApexMiniGP {
   loop(now) {
     requestAnimationFrame((ts) => this.loop(ts));
 
-    const frameDt = Math.min(0.1, Math.max(0, (now - this.lastFrameTime) / 1000));
+    // Clamp frameDt cleanly to 50ms to prevent death-spiral stutter spikes after OS/tab hitches
+    const rawDt = (now - this.lastFrameTime) / 1000;
+    const frameDt = Math.min(0.05, Math.max(0.001, rawDt));
     this.lastFrameTime = now;
 
     // Dynamic F1 Action Soundtrack across Menu, Garage, Countdown, Racing & Pause!
@@ -994,11 +1002,20 @@ class ApexMiniGP {
     }
 
     this.accumulator += frameDt;
-    while (this.accumulator >= FIXED_DT) {
+    // Eliminate 60 Hz display micro-jitter (prevents alternating 0-step / 2-step beat stutter!)
+    if (Math.abs(this.accumulator - FIXED_DT) < 0.0018) {
+      this.accumulator = FIXED_DT;
+    }
+    let steps = 0;
+    while (this.accumulator >= FIXED_DT && steps < 3) {
       snapshotCarStates(this.cars);
       this.stepSimulation(FIXED_DT);
       this.accumulator -= FIXED_DT;
+      steps++;
       if (this.state === 'results') break;
+    }
+    if (this.accumulator > FIXED_DT * 2) {
+      this.accumulator = 0;
     }
 
     const alpha = Math.max(0, Math.min(1, this.accumulator / FIXED_DT));
@@ -1006,22 +1023,20 @@ class ApexMiniGP {
       this.ghostData && this.playerCar && this.playerCar.lap >= 1 && (this.sessionMode === 'timetrial' || this.sessionMode === 'qualifying')
         ? sampleGhostPose(this.ghostData, this.playerCar.currentLapTime)
         : null;
-    this.renderer.updateVisuals(this.cars, this.playerCar, this.currentTrack, frameDt, alpha, {
-      weather: this.weather,
-      rivalDriverId: this.rivalDriverId,
-      ghostPose
-    });
+    this._renderExtras.weather = this.weather;
+    this._renderExtras.rivalDriverId = this.rivalDriverId;
+    this._renderExtras.ghostPose = ghostPose;
+    this.renderer.updateVisuals(this.cars, this.playerCar, this.currentTrack, frameDt, alpha, this._renderExtras);
     this.renderer.render();
 
     if (this.state === 'racing' || this.state === 'finishing') {
       this.audio.updateContinuous(this.playerCar, this.cars, this.weather);
     }
     if (this.state === 'countdown' || this.state === 'racing' || this.state === 'finishing') {
-      this.ui.updateHUD(this.playerCar, this.cars, this.currentTrack, this.renderer, {
-        sessionMode: this.sessionMode,
-        weather: this.weather,
-        ghostData: this.ghostData
-      });
+      this._hudExtras.sessionMode = this.sessionMode;
+      this._hudExtras.weather = this.weather;
+      this._hudExtras.ghostData = this.ghostData;
+      this.ui.updateHUD(this.playerCar, this.cars, this.currentTrack, this.renderer, this._hudExtras, frameDt);
     }
   }
 }

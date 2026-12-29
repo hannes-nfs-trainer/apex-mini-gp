@@ -1354,6 +1354,11 @@ html, body {
   max-width: 245px;
 }
 
+.seg-buttons-4 {
+  grid-template-columns: repeat(4, 1fr);
+  max-width: 274px;
+}
+
 .seg-btn {
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.06);

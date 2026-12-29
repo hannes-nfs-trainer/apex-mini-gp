@@ -265,6 +265,16 @@ export class UIController {
     };
 
     this.minimapCtx = this.els.minimapCanvas.getContext('2d');
+    this._minimapStaticCanvas = document.createElement('canvas');
+    this._minimapStaticCanvas.width = this.els.minimapCanvas.width;
+    this._minimapStaticCanvas.height = this.els.minimapCanvas.height;
+    this._minimapStaticCtx = this._minimapStaticCanvas.getContext('2d');
+    this._minimapTrackId = null;
+    this._minimapScale = 1;
+    this._minimapOx = 0;
+    this._minimapOy = 0;
+    this._hudAccum = 1; // Force immediate render on first frame
+    this._hudCache = {};
     this.bannerTimer = 0;
 
     this._bindMenuEvents();
@@ -1032,11 +1042,11 @@ export class UIController {
 
     // Update clean single-line setup summary on Home screen
     if (this.els.quickSetupSummary) {
-      const diffMap = { easy: 'Leicht', medium: 'Mittel', pro: 'Profi' };
+      const diffMap = { auto: '🤖 Auto', easy: 'Leicht', medium: 'Mittel', pro: 'Profi' };
       const compInfo = TIRE_COMPOUNDS[startComp] || TIRE_COMPOUNDS.soft;
       const parts = [
         `${this.totalLaps} Runden`,
-        diffMap[settings.difficulty] || 'Mittel',
+        diffMap[settings.difficulty] || '🤖 Auto',
         `${compInfo.emoji} ${compInfo.label}`
       ];
       if (settings.qualifyingEnabled) parts.push('🏁 Qualifying');
@@ -1301,6 +1311,8 @@ export class UIController {
 
   setTrackHeader(track, totalLaps, championshipInfo = null, sessionTag = null) {
     this.totalLaps = totalLaps;
+    this._hudAccum = 1;
+    this._hudCache = {};
     const prefix = track.flag ? `${track.flag} ` : '';
     if (sessionTag) {
       this.els.hudTrackShort.textContent = `${prefix}${track.shortName} · ${sessionTag}`;
@@ -1337,7 +1349,7 @@ export class UIController {
     }
   }
 
-  updateHUD(playerCar, cars, track, renderer, extras = {}) {
+  updateHUD(playerCar, cars, track, renderer, extras = {}, dt = 0.016) {
     if (playerCar) {
       this.lastPlayerSpeed = playerCar.speed || 0;
       if (this.els.touchBrakeBtn) {
@@ -1348,20 +1360,58 @@ export class UIController {
     const weather = extras.weather || null;
     const ghostData = extras.ghostData || null;
 
-    if (mode === 'timetrial') {
-      this.els.hudPos.innerHTML = `⏱️<small> TT</small>`;
-      this.els.hudLap.innerHTML = `${playerCar.lap}<small>∞</small>`;
-    } else if (mode === 'qualifying') {
-      this.els.hudPos.innerHTML = `🏁<small> Q1</small>`;
-      this.els.hudLap.innerHTML = `1<small>/1</small>`;
-    } else {
-      this.els.hudPos.innerHTML = `P${playerCar.position}<small>/${cars.length}</small>`;
-      const dispLap = Math.min(this.totalLaps, playerCar.lap);
-      this.els.hudLap.innerHTML = `${dispLap}<small>/${this.totalLaps}</small>`;
+    // Keep floating world-space Pit Ring smoothly anchored at full 60 FPS during active servicing!
+    if (playerCar && playerCar.pitState === 'servicing') {
+      const pitDur = playerCar.pitDuration || PHYSICS.pitStopDuration;
+      const prog = Math.max(0, Math.min(1, playerCar.pitTimer / pitDur));
+      const screen = renderer.projectToScreen(playerCar.x, 2.8, playerCar.z);
+      this.els.pitRingOverlay.classList.remove('hidden');
+      this.els.pitRingOverlay.style.left = `${screen.x.toFixed(1)}px`;
+      this.els.pitRingOverlay.style.top = `${screen.y.toFixed(1)}px`;
+      this.els.pitRingArc.style.strokeDashoffset = String(PIT_RING_CIRCUMFERENCE * (1 - prog));
+      this.els.pitRingPct.textContent = `${playerCar.pitTimer.toFixed(1)}s`;
+      if (this.els.pitRingTitle) {
+        const phaseLabels = {
+          jack_up: 'AUFBOCKEN',
+          wheels_off: 'REIFEN AB',
+          wheels_on: 'NEUE SLICKS',
+          bolt: 'FESTZIEHEN',
+          drop_go: 'GRÜN! GO!'
+        };
+        this.els.pitRingTitle.textContent = phaseLabels[playerCar.pitPhase] || 'APEX BOX';
+        this.els.pitRingTitle.style.color = playerCar.pitPhase === 'drop_go' ? '#22e564' : '#facc15';
+      }
+      this.els.pitRingArc.style.stroke = playerCar.pitPhase === 'drop_go' ? '#22e564' : '#facc15';
+    } else if (!this.els.pitRingOverlay.classList.contains('hidden')) {
+      this.els.pitRingOverlay.classList.add('hidden');
     }
-    this.els.hudStops.textContent = String(playerCar.pitCount);
 
-    this.els.hudLapTime.textContent = formatTime(playerCar.currentLapTime);
+    // Throttle DOM text/gauge updates & minimap redraw to ~20 Hz (zero DOM layout thrashing -> silky 60/120 FPS!)
+    this._hudAccum += dt;
+    if (this._hudAccum < 0.048) return;
+    this._hudAccum = 0;
+
+    const c = this._hudCache;
+    let posHtml, lapHtml;
+    if (mode === 'timetrial') {
+      posHtml = `⏱️<small> TT</small>`;
+      lapHtml = `${playerCar.lap}<small>∞</small>`;
+    } else if (mode === 'qualifying') {
+      posHtml = `🏁<small> Q1</small>`;
+      lapHtml = `1<small>/1</small>`;
+    } else {
+      posHtml = `P${playerCar.position}<small>/${cars.length}</small>`;
+      const dispLap = Math.min(this.totalLaps, playerCar.lap);
+      lapHtml = `${dispLap}<small>/${this.totalLaps}</small>`;
+    }
+    if (c.posHtml !== posHtml) { c.posHtml = posHtml; this.els.hudPos.innerHTML = posHtml; }
+    if (c.lapHtml !== lapHtml) { c.lapHtml = lapHtml; this.els.hudLap.innerHTML = lapHtml; }
+
+    const stopsStr = String(playerCar.pitCount);
+    if (c.stopsStr !== stopsStr) { c.stopsStr = stopsStr; this.els.hudStops.textContent = stopsStr; }
+
+    const lapTimeStr = formatTime(playerCar.currentLapTime);
+    if (c.lapTimeStr !== lapTimeStr) { c.lapTimeStr = lapTimeStr; this.els.hudLapTime.textContent = lapTimeStr; }
 
     // Live gap to leader OR Ghost-Car time delta in Time Trial / Qualifying!
     if (mode === 'timetrial') {
@@ -1370,21 +1420,29 @@ export class UIController {
         const delta = playerCar.currentLapTime - refProgressTime;
         const sign = delta <= 0 ? '' : '+';
         const cls = delta <= 0 ? 'delta-fast' : 'delta-slow';
-        this.els.hudGap.innerHTML = `👻 <b class="${cls}">${sign}${delta.toFixed(2)}s</b> · REC ${formatTime(ghostData.lapTime)}`;
+        const gapHtml = `👻 <b class="${cls}">${sign}${delta.toFixed(2)}s</b> · REC ${formatTime(ghostData.lapTime)}`;
+        if (c.gapHtml !== gapHtml) { c.gapHtml = gapHtml; this.els.hudGap.innerHTML = gapHtml; }
       } else {
-        this.els.hudGap.textContent = `ZEITFAHREN · BEST ${formatTime(playerCar.bestLapTime)}`;
+        const gapTxt = `ZEITFAHREN · BEST ${formatTime(playerCar.bestLapTime)}`;
+        if (c.gapHtml !== gapTxt) { c.gapHtml = gapTxt; this.els.hudGap.textContent = gapTxt; }
       }
     } else if (mode === 'qualifying') {
-      this.els.hudGap.textContent = `QUALIFYING · FLIEGENDE RUNDE`;
+      const gapTxt = `QUALIFYING · FLIEGENDE RUNDE`;
+      if (c.gapHtml !== gapTxt) { c.gapHtml = gapTxt; this.els.hudGap.textContent = gapTxt; }
     } else {
-      const leader = cars.find((c) => c.position === 1);
+      let leader = null;
+      for (let i = 0; i < cars.length; i++) {
+        if (cars[i].position === 1) { leader = cars[i]; break; }
+      }
+      let gapTxt;
       if (leader && leader !== playerCar && playerCar.totalProgress > 0) {
         const distBehind = Math.max(0, leader.totalProgress - playerCar.totalProgress);
         const estSec = distBehind / 42;
-        this.els.hudGap.textContent = `GAP +${estSec.toFixed(1)}s · BEST ${formatTime(playerCar.bestLapTime)}`;
+        gapTxt = `GAP +${estSec.toFixed(1)}s · BEST ${formatTime(playerCar.bestLapTime)}`;
       } else {
-        this.els.hudGap.textContent = `FÜHRUNG · BEST ${formatTime(playerCar.bestLapTime)}`;
+        gapTxt = `FÜHRUNG · BEST ${formatTime(playerCar.bestLapTime)}`;
       }
+      if (c.gapHtml !== gapTxt) { c.gapHtml = gapTxt; this.els.hudGap.textContent = gapTxt; }
     }
 
     // Weather Pill (shown cleanly whenever rain is approaching/active/drying!)
@@ -1392,12 +1450,13 @@ export class UIController {
       const showWeather = weather && weather.state !== 'dry';
       this.els.hudWeatherPill.classList.toggle('hidden', !showWeather);
       if (showWeather) {
-        this.els.hudWeatherVal.textContent =
+        const wTxt =
           weather.state === 'warning'
             ? '⛅ REGEN NAHT'
             : weather.state === 'rain'
             ? '🌧️ REGEN'
             : '🌦️ TROCKNET';
+        if (c.wTxt !== wTxt) { c.wTxt = wTxt; this.els.hudWeatherVal.textContent = wTxt; }
       }
     }
 
@@ -1406,20 +1465,23 @@ export class UIController {
       const dmgPct = Math.round((playerCar.damage || 0) * 100);
       this.els.hudDamagePill.classList.toggle('hidden', dmgPct < 12);
       if (dmgPct >= 12) {
-        this.els.hudDamageVal.textContent = `🔧 -${Math.max(1, Math.round((playerCar.damage || 0) * 10))}% TEMPO`;
+        const dTxt = `🔧 -${Math.max(1, Math.round((playerCar.damage || 0) * 10))}% TEMPO`;
+        if (c.dTxt !== dTxt) { c.dTxt = dTxt; this.els.hudDamageVal.textContent = dTxt; }
       }
     }
 
-    const kmh = Math.round(Math.max(0, playerCar.speed) * PHYSICS.displayKmhScale);
-    this.els.hudSpeed.textContent = String(kmh);
+    const kmhStr = String(Math.round(Math.max(0, playerCar.speed) * PHYSICS.displayKmhScale));
+    if (c.kmhStr !== kmhStr) { c.kmhStr = kmhStr; this.els.hudSpeed.textContent = kmhStr; }
 
     // DRS / Manual Boost Gauge & Touch Boost Button glow!
     const drsPct = Math.round((playerCar.drsCharge || 0) * 100);
     const drsReady = drsPct >= 30 && (playerCar.drsActiveTimer || 0) <= 0;
     const drsActive = (playerCar.drsActiveTimer || 0) > 0;
     if (this.els.hudDrsPct) {
-      this.els.hudDrsPct.textContent = drsActive ? 'AKTIV!' : `${drsPct}%`;
-      this.els.hudDrsBar.style.width = `${drsActive ? 100 : drsPct}%`;
+      const drsTxt = drsActive ? 'AKTIV!' : `${drsPct}%`;
+      if (c.drsTxt !== drsTxt) { c.drsTxt = drsTxt; this.els.hudDrsPct.textContent = drsTxt; }
+      const drsW = `${drsActive ? 100 : drsPct}%`;
+      if (c.drsW !== drsW) { c.drsW = drsW; this.els.hudDrsBar.style.width = drsW; }
       this.els.gaugeDrsWrap.classList.toggle('ready', drsReady);
       this.els.gaugeDrsWrap.classList.toggle('active', drsActive);
     }
@@ -1490,28 +1552,38 @@ export class UIController {
       const fuel = Math.round(playerCar.fuel);
       const comp = TIRE_COMPOUNDS[playerCar.tireCompound] || TIRE_COMPOUNDS.soft;
 
-      if (this.els.hudCompTag) {
+      if (this.els.hudCompTag && c.compId !== comp.id) {
+        c.compId = comp.id;
         this.els.hudCompTag.textContent = comp.short;
         this.els.hudCompTag.className = `comp-tag comp-${comp.id}`;
       }
-      this.els.hudTirePct.textContent = `${tire}%`;
-      this.els.hudTireBar.style.width = `${tire}%`;
-      this.els.hudTireBar.style.backgroundColor =
-        tire < 25 ? '#ff3b30' : comp.color;
+      const tireTxt = `${tire}%`;
+      if (c.tireTxt !== tireTxt) {
+        c.tireTxt = tireTxt;
+        this.els.hudTirePct.textContent = tireTxt;
+        this.els.hudTireBar.style.width = tireTxt;
+      }
+      const tireCol = tire < 25 ? '#ff3b30' : comp.color;
+      if (c.tireCol !== tireCol) { c.tireCol = tireCol; this.els.hudTireBar.style.backgroundColor = tireCol; }
       this.els.gaugeTiresWrap.classList.toggle('low', tire < 35 && tire >= 25);
       this.els.gaugeTiresWrap.classList.toggle('critical', tire < 25);
-      // Show live tire wear arrows proportional to speed & drifting!
-      this.els.hudTireBurn.textContent =
+      const tBurn =
         playerCar.tireDrainNorm > 0.65 ? '▼▼▼' : playerCar.tireDrainNorm > 0.35 ? '▼▼' : playerCar.tireDrainNorm > 0.14 ? '▼' : '';
+      if (c.tBurn !== tBurn) { c.tBurn = tBurn; this.els.hudTireBurn.textContent = tBurn; }
 
-      this.els.hudFuelPct.textContent = `${fuel}%`;
-      this.els.hudFuelBar.style.width = `${fuel}%`;
-      this.els.hudFuelBar.style.backgroundColor =
-        fuel < 25 ? '#ff3b30' : fuel < 45 ? '#f97316' : '#38bdf8';
+      const fuelTxt = `${fuel}%`;
+      if (c.fuelTxt !== fuelTxt) {
+        c.fuelTxt = fuelTxt;
+        this.els.hudFuelPct.textContent = fuelTxt;
+        this.els.hudFuelBar.style.width = fuelTxt;
+      }
+      const fuelCol = fuel < 25 ? '#ff3b30' : fuel < 45 ? '#f97316' : '#38bdf8';
+      if (c.fuelCol !== fuelCol) { c.fuelCol = fuelCol; this.els.hudFuelBar.style.backgroundColor = fuelCol; }
       this.els.gaugeFuelWrap.classList.toggle('low', fuel < 35 && fuel >= 25);
       this.els.gaugeFuelWrap.classList.toggle('critical', fuel < 25);
-      this.els.hudFuelBurn.textContent =
+      const fBurn =
         playerCar.fuelDrainNorm > 0.72 ? '▼▼' : playerCar.fuelDrainNorm > 0.32 ? '▼' : '';
+      if (c.fBurn !== fBurn) { c.fBurn = fBurn; this.els.hudFuelBurn.textContent = fBurn; }
 
       if (playerCar.towState && playerCar.towState !== 'none') {
         this.els.hudPitAlert.classList.remove('hidden');
@@ -1540,7 +1612,7 @@ export class UIController {
       }
     }
 
-    // Floating Pit Stop Progress Ring & Quick In-Pit Tire Compound Picker!
+    // Quick In-Pit Tire Compound Picker!
     if (this.els.pitCompoundPicker) {
       const showPicker = mode === 'race' && (playerCar.pitState === 'entering' || playerCar.pitState === 'servicing');
       this.els.pitCompoundPicker.classList.toggle('hidden', !showPicker);
@@ -1549,37 +1621,16 @@ export class UIController {
         this.els.pitCompBtns.forEach((b) => b.classList.toggle('selected', b.dataset.pitcomp === activePick));
       }
     }
-    if (playerCar.pitState === 'servicing') {
-      const pitDur = playerCar.pitDuration || PHYSICS.pitStopDuration;
-      const prog = Math.max(0, Math.min(1, playerCar.pitTimer / pitDur));
-      const screen = renderer.projectToScreen(playerCar.x, 2.8, playerCar.z);
-      this.els.pitRingOverlay.classList.remove('hidden');
-      this.els.pitRingOverlay.style.left = `${screen.x}px`;
-      this.els.pitRingOverlay.style.top = `${screen.y}px`;
-      this.els.pitRingArc.style.strokeDashoffset = String(PIT_RING_CIRCUMFERENCE * (1 - prog));
-      this.els.pitRingPct.textContent = `${playerCar.pitTimer.toFixed(1)}s`;
-      if (this.els.pitRingTitle) {
-        const phaseLabels = {
-          jack_up: 'AUFBOCKEN',
-          wheels_off: 'REIFEN AB',
-          wheels_on: 'NEUE SLICKS',
-          bolt: 'FESTZIEHEN',
-          drop_go: 'GRÜN! GO!'
-        };
-        this.els.pitRingTitle.textContent = phaseLabels[playerCar.pitPhase] || 'APEX BOX';
-        this.els.pitRingTitle.style.color = playerCar.pitPhase === 'drop_go' ? '#22e564' : '#facc15';
-      }
-      this.els.pitRingArc.style.stroke = playerCar.pitPhase === 'drop_go' ? '#22e564' : '#facc15';
-    } else {
-      this.els.pitRingOverlay.classList.add('hidden');
-    }
 
     this._drawMinimap(track, cars);
   }
 
-  _drawMinimap(track, cars) {
-    const canvas = this.els.minimapCanvas;
-    const ctx = this.minimapCtx;
+  _ensureStaticMinimap(track) {
+    if (this._minimapTrackId === track.id) return;
+    this._minimapTrackId = track.id;
+
+    const canvas = this._minimapStaticCanvas;
+    const ctx = this._minimapStaticCtx;
     const w = canvas.width;
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
@@ -1589,6 +1640,9 @@ export class UIController {
     const scale = Math.min((w - pad * 2) / b.width, (h - pad * 2) / b.height);
     const ox = (w - b.width * scale) * 0.5 - b.minX * scale;
     const oy = (h - b.height * scale) * 0.5 - b.minZ * scale;
+    this._minimapScale = scale;
+    this._minimapOx = ox;
+    this._minimapOy = oy;
 
     ctx.beginPath();
     for (let i = 0; i < track.samples.length; i += 4) {
@@ -1603,7 +1657,6 @@ export class UIController {
     ctx.lineWidth = 4.6;
     ctx.stroke();
 
-    // Draw all Alternate Branch Routes ("Abzweigungen") brightly onto the Mini-Map!
     if (track.branches && track.branches.length > 0) {
       for (const br of track.branches) {
         ctx.beginPath();
@@ -1635,16 +1688,29 @@ export class UIController {
     const s0 = track.samples[0];
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(s0.x * scale + ox - 2, s0.z * scale + oy - 4, 4, 8);
+  }
 
-    for (const car of cars) {
-      if (car.isPlayer) continue;
+  _drawMinimap(track, cars) {
+    this._ensureStaticMinimap(track);
+    const canvas = this.els.minimapCanvas;
+    const ctx = this.minimapCtx;
+    const scale = this._minimapScale;
+    const ox = this._minimapOx;
+    const oy = this._minimapOy;
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(this._minimapStaticCanvas, 0, 0);
+
+    let player = null;
+    for (let i = 0; i < cars.length; i++) {
+      const car = cars[i];
+      if (car.isPlayer) { player = car; continue; }
       ctx.beginPath();
       ctx.arc(car.x * scale + ox, car.z * scale + oy, 2.8, 0, Math.PI * 2);
       ctx.fillStyle = car.driver.color;
       ctx.fill();
     }
 
-    const player = cars.find((c) => c.isPlayer);
     if (player) {
       const px = player.x * scale + ox;
       const py = player.z * scale + oy;

@@ -9,9 +9,10 @@ export const RACE_LENGTH_OPTIONS = [
 ];
 
 export const DIFFICULTY_PRESETS = {
-  easy:   { label: 'Leicht', paceMul: 0.97, cornerMul: 0.94, brakeSkill: 0.90, slipMul: 0.72, driftSkill: 0.0,  mistakeMul: 1.2 },
-  medium: { label: 'Mittel', paceMul: 1.06, cornerMul: 1.06, brakeSkill: 1.02, slipMul: 0.92, driftSkill: 0.65, mistakeMul: 0.45 },
-  pro:    { label: 'Profi',  paceMul: 1.14, cornerMul: 1.18, brakeSkill: 1.12, slipMul: 1.02, driftSkill: 1.0,  mistakeMul: 0.10 }
+  auto:   { label: 'Auto',   adaptive: true,  paceMul: 0.99, cornerMul: 0.96, brakeSkill: 0.94, slipMul: 0.84, driftSkill: 0.40, mistakeMul: 1.55 },
+  easy:   { label: 'Leicht', adaptive: false, paceMul: 0.95, cornerMul: 0.92, brakeSkill: 0.88, slipMul: 0.72, driftSkill: 0.0,  mistakeMul: 1.35 },
+  medium: { label: 'Mittel', adaptive: false, paceMul: 1.04, cornerMul: 1.03, brakeSkill: 1.00, slipMul: 0.90, driftSkill: 0.60, mistakeMul: 0.65 },
+  pro:    { label: 'Profi',  adaptive: false, paceMul: 1.13, cornerMul: 1.16, brakeSkill: 1.10, slipMul: 1.02, driftSkill: 1.0,  mistakeMul: 0.15 }
 };
 
 export const HANDLING_MODES = {
@@ -455,7 +456,7 @@ export function loadSaveData() {
     bestLaps: {},
     settings: {
       totalLaps: 10,
-      difficulty: 'medium', // 'easy' | 'medium' | 'pro'
+      difficulty: 'auto', // 'auto' | 'easy' | 'medium' | 'pro'
       handlingMode: 'grip', // 'grip' | 'drift'
       startCompound: 'soft', // 'soft' | 'hard' | 'wet'
       dynamicWeather: true,

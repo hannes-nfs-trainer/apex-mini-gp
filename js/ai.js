@@ -1,7 +1,7 @@
 // Advanced F1 AI: physics-based late braking, outside-apex-outside racing line,
 // slipstream hunting, side-by-side awareness, defensive positioning & smart pit strategy
 
-import { PHYSICS, DIFFICULTY_PRESETS, TIRE_COMPOUNDS } from './config.js';
+import { PHYSICS, DIFFICULTY_PRESETS, TIRE_COMPOUNDS, getPlayerUpgradeStats } from './config.js';
 import { sampleTrackAtS, sampleBranchAtS, queryTrackSurface } from './tracks.js';
 
 function wrapAngle(a) {
@@ -82,8 +82,14 @@ function getRacingLineOffset(track, s) {
  * Compute optimal corner apex speed & physics braking-curve target speed
  * -> Bots stay flat-out on straights, brake late right into the apex, and accelerate hard out!
  */
-function computeOptimalTargetSpeed(car, track, profile, diff, pitStopsEnabled, wetness = 0) {
-  const maxStraight = PHYSICS.maxSpeed * profile.pace * diff.paceMul * car.aiMistakeFactor * (1 - (car.damage || 0) * PHYSICS.maxDamageSpeedLoss);
+function computeOptimalTargetSpeed(car, track, profile, diff, pitStopsEnabled, wetness = 0, adaptPace = 1.0, adaptCorner = 1.0) {
+  const maxStraight =
+    PHYSICS.maxSpeed *
+    profile.pace *
+    diff.paceMul *
+    adaptPace *
+    car.aiMistakeFactor *
+    (1 - (car.damage || 0) * PHYSICS.maxDamageSpeedLoss);
   const comp = TIRE_COMPOUNDS[car.tireCompound] || TIRE_COMPOUNDS.soft;
   const compGrip = comp.gripMul * (1 - wetness) + comp.wetGripMul * wetness;
   const tireGripFactor =
@@ -93,10 +99,11 @@ function computeOptimalTargetSpeed(car, track, profile, diff, pitStopsEnabled, w
       ? 0.96 + 0.04 * Math.min(1, (car.tireHealth - 25) / 75)
       : 1.0) * compGrip;
 
-  // Aggressive true-limit cornering grip & crisp carbon-ceramic late F1 braking!
+  // Natural human-like cornering speed (varies slightly per corner via aiCornerPaceMul so bots aren't robotic!)
+  const cornerImperf = car.aiCornerPaceMul ?? 1.0;
   const isStreet = track.theme === 'harbor' || track.theme === 'night' || track.theme === 'garage';
-  const cornerGripK = (isStreet ? 0.90 : 1.16) * profile.cornerSkill * diff.cornerMul * tireGripFactor;
-  const brakeDecel = 48 * diff.brakeSkill * tireGripFactor;
+  const cornerGripK = (isStreet ? 0.90 : 1.14) * profile.cornerSkill * diff.cornerMul * adaptCorner * cornerImperf * tireGripFactor;
+  const brakeDecel = 46 * diff.brakeSkill * tireGripFactor;
 
   let allowedSpeed = maxStraight;
 
@@ -106,7 +113,7 @@ function computeOptimalTargetSpeed(car, track, profile, diff, pitStopsEnabled, w
     const absK = Math.abs(pt.curvature);
     if (absK < 0.0045) continue;
 
-    const vCorner = Math.min(maxStraight, Math.max(24, Math.sqrt(cornerGripK / absK) * 5.65));
+    const vCorner = Math.min(maxStraight, Math.max(22, Math.sqrt(cornerGripK / absK) * 5.60));
     const effectiveDist = Math.max(0, dist - 2.5);
     const vBraking = Math.sqrt(vCorner * vCorner + 2 * brakeDecel * effectiveDist);
     if (vBraking < allowedSpeed) {
@@ -120,8 +127,14 @@ function computeOptimalTargetSpeed(car, track, profile, diff, pitStopsEnabled, w
 /**
  * Optimal corner speed along a branching route ("Abzweigung"), seamlessly looking past the merge!
  */
-function computeBranchTargetSpeed(car, track, branch, branchS, profile, diff, pitStopsEnabled, wetness = 0) {
-  const maxStraight = PHYSICS.maxSpeed * profile.pace * diff.paceMul * car.aiMistakeFactor * (1 - (car.damage || 0) * PHYSICS.maxDamageSpeedLoss);
+function computeBranchTargetSpeed(car, track, branch, branchS, profile, diff, pitStopsEnabled, wetness = 0, adaptPace = 1.0, adaptCorner = 1.0) {
+  const maxStraight =
+    PHYSICS.maxSpeed *
+    profile.pace *
+    diff.paceMul *
+    adaptPace *
+    car.aiMistakeFactor *
+    (1 - (car.damage || 0) * PHYSICS.maxDamageSpeedLoss);
   const comp = TIRE_COMPOUNDS[car.tireCompound] || TIRE_COMPOUNDS.soft;
   const compGrip = comp.gripMul * (1 - wetness) + comp.wetGripMul * wetness;
   const tireGripFactor =
@@ -131,9 +144,10 @@ function computeBranchTargetSpeed(car, track, branch, branchS, profile, diff, pi
       ? 0.96 + 0.04 * Math.min(1, (car.tireHealth - 25) / 75)
       : 1.0) * compGrip;
 
+  const cornerImperf = car.aiCornerPaceMul ?? 1.0;
   const isNarrow = branch.halfWidth < 6.4;
-  const cornerGripK = (isNarrow ? 0.86 : 1.02) * profile.cornerSkill * diff.cornerMul * tireGripFactor;
-  const brakeDecel = 48 * diff.brakeSkill * tireGripFactor;
+  const cornerGripK = (isNarrow ? 0.86 : 1.00) * profile.cornerSkill * diff.cornerMul * adaptCorner * cornerImperf * tireGripFactor;
+  const brakeDecel = 46 * diff.brakeSkill * tireGripFactor;
 
   let allowedSpeed = maxStraight;
   for (let dist = 6; dist <= 72; dist += 6) {
@@ -156,7 +170,7 @@ function computeBranchTargetSpeed(car, track, branch, branchS, profile, diff, pi
 
 export function computeAIControls(car, track, allCars, dt, options) {
   const { totalLaps, pitStopsEnabled, difficulty, raceTime = 99 } = options;
-  const diff = DIFFICULTY_PRESETS[difficulty] || DIFFICULTY_PRESETS.medium;
+  const diff = DIFFICULTY_PRESETS[difficulty] || DIFFICULTY_PRESETS.auto;
   const profile = car.driver.ai || {
     pace: 0.95,
     cornerSkill: 0.94,
@@ -167,6 +181,57 @@ export function computeAIControls(car, track, allCars, dt, options) {
 
   if (car.finished) {
     return followTarget(car, track, 0, 24, false, false);
+  }
+
+  // Adaptive "Auto" Difficulty Mode:
+  // Smoothly adapts AI pace & cornering precision to the player so ONE mistake never ends your race,
+  // while keeping wheel-to-wheel battles exciting & authentic!
+  let adaptPace = 1.0;
+  let adaptCorner = 1.0;
+  let playerCar = null;
+  for (let i = 0; i < allCars.length; i++) {
+    if (allCars[i].isPlayer) {
+      playerCar = allCars[i];
+      break;
+    }
+  }
+  if (diff.adaptive && playerCar && !playerCar.finished && raceTime > 3.2) {
+    // Freeze adaptation during pit stops / tow so pit strategy stays 100% fair and rewarded!
+    const playerInPit = playerCar.pitState !== 'none' || (playerCar.towState && playerCar.towState !== 'none');
+    let targetPaceAdapt = car.aiAdaptPace ?? 1.0;
+    let targetCornerAdapt = car.aiAdaptCorner ?? 1.0;
+
+    if (!playerInPit && car.pitState === 'none') {
+      // Mildly respect player's Garage upgrades so upgrades still feel meaningfully faster!
+      const upg = options.upgrades ? getPlayerUpgradeStats(options.upgrades, options.setup) : null;
+      const upgBase = upg ? 1 + (upg.topSpeedMul - 1) * 0.42 : 1.0;
+
+      const gap = car.totalProgress - playerCar.totalProgress; // + = AI ahead of player (~45u ≈ 1 sec)
+      if (gap > 18) {
+        // AI pulled ahead (e.g. player made a corner mistake): smoothly ease pace up to -19% so you can fight back!
+        const aheadNorm = Math.min(1, (gap - 18) / 240);
+        targetPaceAdapt = upgBase * (1.0 - aheadNorm * 0.19);
+        targetCornerAdapt = 1.0 - aheadNorm * 0.16;
+      } else if (gap < -42) {
+        // Player pulled well ahead: gently push up to +6.5% so leads stay tense without unfair rocket cheats!
+        const behindNorm = Math.min(1, (-gap - 42) / 200);
+        targetPaceAdapt = upgBase * (1.0 + behindNorm * 0.065);
+        targetCornerAdapt = 1.0 + behindNorm * 0.055;
+      } else {
+        // Wheel-to-wheel battle zone (-42u .. +18u): balanced, exciting racing!
+        targetPaceAdapt = upgBase * 0.99;
+        targetCornerAdapt = 0.98;
+      }
+    }
+
+    const smooth = 1 - Math.exp(-1.15 * dt);
+    car.aiAdaptPace = (car.aiAdaptPace ?? 1.0) + (targetPaceAdapt - (car.aiAdaptPace ?? 1.0)) * smooth;
+    car.aiAdaptCorner = (car.aiAdaptCorner ?? 1.0) + (targetCornerAdapt - (car.aiAdaptCorner ?? 1.0)) * smooth;
+    adaptPace = Math.max(0.78, Math.min(1.10, car.aiAdaptPace));
+    adaptCorner = Math.max(0.80, Math.min(1.08, car.aiAdaptCorner));
+  } else {
+    car.aiAdaptPace = 1.0;
+    car.aiAdaptCorner = 1.0;
   }
 
   // Natural F1 launch reaction (0.04s..0.22s) so grid launches cleanly without clumping
@@ -303,21 +368,38 @@ export function computeAIControls(car, track, allCars, dt, options) {
     if (inStartLaunch) car.aiGridLane = avoidLane; // Stay in your new clean passing lane off the line!
   }
 
-  // Periodic tactical racecraft updates
+  // Periodic tactical racecraft + realistic human-like corner imperfections (NO robotic perfection!)
   car.aiDecisionTimer -= dt;
   if (car.aiDecisionTimer <= 0) {
     car.aiDecisionTimer = 0.24 + Math.random() * 0.14;
 
-    if (!inStartLaunch && car.aiMistakeTimer <= 0 && Math.random() < profile.mistakeRate * diff.mistakeMul * 0.65) {
-      car.aiMistakeTimer = 0.45 + Math.random() * 0.45;
-      car.aiMistakeFactor = 0.92 + Math.random() * 0.04;
+    const upcomingPt = sampleTrackAtS(track, car.trackS + 32);
+    const upcomingTight = Math.abs(upcomingPt.curvature) > 0.015;
+    const isStraight = Math.abs(upcomingPt.curvature) < 0.0065;
+
+    // Subtle per-corner human pace & line variation (prevents AI driving every single bend like a laser!)
+    if (diff.mistakeMul >= 0.5) {
+      const jitterSpan = diff.adaptive ? 0.095 : 0.065 * diff.mistakeMul;
+      car.aiCornerPaceMul = 1.0 - Math.random() * jitterSpan;
+      car.aiCornerLineErr = upcomingTight ? (Math.random() - 0.5) * (diff.adaptive ? 2.4 : 1.5) : 0;
+    } else {
+      car.aiCornerPaceMul = 1.0;
+      car.aiCornerLineErr = 0;
     }
 
-    let desiredLane = inStartLaunch ? car.aiGridLane : idealLine;
-    car.aiStuckBehind = false;
+    // Authentic corner mistakes (small lock-up / running wide at apex — even more likely when YOU pressure them into a bend!)
+    const pressureBoost = attackerBehind && upcomingTight ? 2.6 : upcomingTight ? 1.7 : 0.75;
+    const baseMistakeProb = Math.max(0.014, profile.mistakeRate) * diff.mistakeMul * pressureBoost * 0.85;
+    if (!inStartLaunch && car.aiMistakeTimer <= 0 && Math.random() < baseMistakeProb) {
+      car.aiMistakeTimer = (diff.adaptive ? 0.95 : 0.65) + Math.random() * 0.75;
+      car.aiMistakeFactor = (diff.adaptive ? 0.84 : 0.89) + Math.random() * 0.06;
+      // Push slightly wide toward the OUTSIDE of the upcoming corner (creates real overtaking gaps!)
+      const outSign = upcomingPt.curvature > 0 ? -1 : upcomingPt.curvature < 0 ? 1 : (Math.random() < 0.5 ? -1 : 1);
+      car.aiWideErr = outSign * (1.8 + Math.random() * 1.9);
+    }
 
-    const upcomingPt = sampleTrackAtS(track, car.trackS + 32);
-    const isStraight = Math.abs(upcomingPt.curvature) < 0.0065;
+    let desiredLane = inStartLaunch ? car.aiGridLane : (idealLine + (car.aiCornerLineErr || 0) + (car.aiWideErr || 0));
+    car.aiStuckBehind = false;
 
     if (carAhead) {
       const fasterThanAhead = car.speed >= carAhead.speed + 2.5 || (carAheadDist < 11 && car.speed >= carAhead.speed - 0.5);
@@ -376,6 +458,7 @@ export function computeAIControls(car, track, allCars, dt, options) {
     car.aiMistakeTimer -= dt;
     if (car.aiMistakeTimer <= 0) {
       car.aiMistakeFactor = 1.0;
+      car.aiWideErr = 0;
     }
   }
 
@@ -424,7 +507,7 @@ export function computeAIControls(car, track, allCars, dt, options) {
     }
 
     if (chosenBranch) {
-      const brTargetSpeed = computeBranchTargetSpeed(car, track, chosenBranch, branchS, profile, diff, pitStopsEnabled, wetness);
+      const brTargetSpeed = computeBranchTargetSpeed(car, track, chosenBranch, branchS, profile, diff, pitStopsEnabled, wetness, adaptPace, adaptCorner);
       let finalSpeed = brTargetSpeed;
       if (carAhead && carAheadDist < 9.0 && Math.abs(carAheadSide) < 2.5 && car.speed > carAhead.speed + 2.5) {
         finalSpeed = Math.min(finalSpeed, Math.max(6, carAhead.speed + 1.2));
@@ -451,8 +534,8 @@ export function computeAIControls(car, track, allCars, dt, options) {
   const laneBlendSpeed = inStartLaunch ? 2.4 : (leftBlocked || rightBlocked ? 3.8 : 2.8);
   car.aiLaneOffset += (car.aiTargetLane - car.aiLaneOffset) * Math.min(1, dt * laneBlendSpeed);
 
-  // Compute true physics-based optimal speed (flat out on straights, late braking into corners, rain-aware!)
-  let targetSpeed = computeOptimalTargetSpeed(car, track, profile, diff, pitStopsEnabled, wetness);
+  // Compute true physics-based optimal speed (flat out on straights, late braking into corners, adaptive & rain-aware!)
+  let targetSpeed = computeOptimalTargetSpeed(car, track, profile, diff, pitStopsEnabled, wetness, adaptPace, adaptCorner);
 
   // Prevent rear-ending a slower or slow-launching car directly in front!
   if (carAhead && carAheadDist < 9.2 && Math.abs(carAheadSide) < 2.5 && car.speed > carAhead.speed + 2.5) {
