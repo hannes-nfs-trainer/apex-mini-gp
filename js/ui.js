@@ -32,10 +32,13 @@ export class UIController {
     this.keyState = { left: false, right: false, gas: false, brake: false, drift: false, boost: false };
     this.touchState = {
       steerPointerId: null,
-      steerDir: 0,
+      steerValue: 0,       // Continuous analog -1..+1
       gasPointerId: null,
       brakePointerId: null,
-      driftPointerId: null,
+      brakeStartY: 0,
+      brakeDownTime: 0,
+      brakeSlideDrift: false,
+      tapDriftLatch: false,
       boostPointerId: null
     };
     this.autoGas = false;
@@ -135,14 +138,13 @@ export class UIController {
       btnHudPause: document.getElementById('btn-hud-pause'),
 
       touchSteerPad: document.getElementById('touch-steer-pad'),
-      touchLeftBtn: document.getElementById('touch-left-btn'),
-      touchRightBtn: document.getElementById('touch-right-btn'),
+      touchSteerRail: document.getElementById('touch-steer-rail'),
+      touchSteerKnob: document.getElementById('touch-steer-knob'),
+      touchSteerFill: document.getElementById('touch-steer-fill'),
       touchGasBtn: document.getElementById('touch-gas-btn'),
-      touchGasSub: document.getElementById('touch-gas-sub'),
+      touchGasDot: document.getElementById('touch-gas-dot'),
       touchBrakeBtn: document.getElementById('touch-brake-btn'),
-      touchDriftBtn: document.getElementById('touch-drift-btn'),
       touchBoostBtn: document.getElementById('touch-boost-btn'),
-      touchBoostSub: document.getElementById('touch-boost-sub'),
 
       pauseOverlay: document.getElementById('pause-overlay'),
       pauseSubtitle: document.getElementById('pause-subtitle'),
@@ -475,11 +477,25 @@ export class UIController {
     document.addEventListener('gesturestart', prevent, { passive: false });
     document.addEventListener('gesturechange', prevent, { passive: false });
 
+    // Left Thumb: True Proportional Analog Steering Rail (smooth deadzone + precision curve!)
     const steerPad = this.els.touchSteerPad;
+    const steerRail = this.els.touchSteerRail || steerPad;
     const updateSteerFromX = (clientX) => {
-      const rect = steerPad.getBoundingClientRect();
-      const mid = rect.left + rect.width * 0.5;
-      this.touchState.steerDir = clientX < mid ? -1 : 1;
+      const rect = steerRail.getBoundingClientRect();
+      const center = rect.left + rect.width * 0.5;
+      const halfTravel = Math.max(36, rect.width * 0.44);
+      const raw = Math.max(-1, Math.min(1, (clientX - center) / halfTravel));
+      const dead = 0.055;
+      let val = 0;
+      if (Math.abs(raw) > dead) {
+        const norm = (Math.abs(raw) - dead) / (1 - dead);
+        // Gentle progressive curve: surgical precision on high-speed sweepers, crisp lock in hairpins
+        val = Math.sign(raw) * Math.pow(norm, 1.22);
+      }
+      this.touchState.steerValue = val;
+      if (Math.abs(val) < 0.22) {
+        this.touchState.tapDriftLatch = false;
+      }
       this._syncInputState();
     };
 
@@ -500,13 +516,53 @@ export class UIController {
     const releaseSteer = (e) => {
       if (e.pointerId !== this.touchState.steerPointerId) return;
       this.touchState.steerPointerId = null;
-      this.touchState.steerDir = 0;
+      this.touchState.steerValue = 0;
+      this.touchState.tapDriftLatch = false;
       this._syncInputState();
     };
     steerPad.addEventListener('pointerup', releaseSteer);
     steerPad.addEventListener('pointercancel', releaseSteer);
 
+    // Right Thumb Brake Circle: Press = Brake · Slide Up (or Brake+Gas / quick tap in corner) = Purist Drift!
+    const brakeEl = this.els.touchBrakeBtn;
+    brakeEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.cb.onUnlockAudio();
+      this.touchState.brakePointerId = e.pointerId;
+      this.touchState.brakeStartY = e.clientY;
+      this.touchState.brakeDownTime = performance.now();
+      this.touchState.brakeSlideDrift = false;
+      try { brakeEl.setPointerCapture(e.pointerId); } catch {}
+      this._syncInputState();
+    }, { passive: false });
+
+    brakeEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.touchState.brakePointerId) return;
+      e.preventDefault();
+      const dy = this.touchState.brakeStartY - e.clientY;
+      const shouldDrift = dy > 22;
+      if (shouldDrift !== this.touchState.brakeSlideDrift) {
+        this.touchState.brakeSlideDrift = shouldDrift;
+        this._syncInputState();
+      }
+    }, { passive: false });
+
+    const relBrake = (e) => {
+      if (e.pointerId !== this.touchState.brakePointerId) return;
+      const holdMs = performance.now() - this.touchState.brakeDownTime;
+      // Quick trail-brake tap (<240ms) while turning firmly latches a smooth drift until you straighten out!
+      if (!this.touchState.brakeSlideDrift && holdMs < 240 && Math.abs(this.touchState.steerValue) > 0.44) {
+        this.touchState.tapDriftLatch = true;
+      }
+      this.touchState.brakePointerId = null;
+      this.touchState.brakeSlideDrift = false;
+      this._syncInputState();
+    };
+    brakeEl.addEventListener('pointerup', relBrake);
+    brakeEl.addEventListener('pointercancel', relBrake);
+
     const bindHoldBtn = (el, key) => {
+      if (!el) return;
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         this.cb.onUnlockAudio();
@@ -525,9 +581,7 @@ export class UIController {
     };
 
     bindHoldBtn(this.els.touchGasBtn, 'gasPointerId');
-    bindHoldBtn(this.els.touchBrakeBtn, 'brakePointerId');
-    bindHoldBtn(this.els.touchDriftBtn, 'driftPointerId');
-    if (this.els.touchBoostBtn) bindHoldBtn(this.els.touchBoostBtn, 'boostPointerId');
+    bindHoldBtn(this.els.touchBoostBtn, 'boostPointerId');
   }
 
   _bindKeyboardControls() {
@@ -582,38 +636,87 @@ export class UIController {
     this.keyState = { left: false, right: false, gas: false, brake: false, drift: false, boost: false };
     this.touchState = {
       steerPointerId: null,
-      steerDir: 0,
+      steerValue: 0,
       gasPointerId: null,
       brakePointerId: null,
-      driftPointerId: null,
+      brakeStartY: 0,
+      brakeDownTime: 0,
+      brakeSlideDrift: false,
+      tapDriftLatch: false,
       boostPointerId: null
     };
     this._syncInputState();
   }
 
   _syncInputState() {
-    this.input.left = this.keyState.left || this.touchState.steerDir < 0;
-    this.input.right = this.keyState.right || this.touchState.steerDir > 0;
-    this.input.brake = this.keyState.brake || this.touchState.brakePointerId !== null;
-    this.input.gas = this.keyState.gas || this.touchState.gasPointerId !== null;
-    this.input.drift = this.keyState.drift || this.touchState.driftPointerId !== null;
+    const touchBrakeDown = this.touchState.brakePointerId !== null;
+    const touchGasDown = this.touchState.gasPointerId !== null;
+    const dualPedalDrift = touchBrakeDown && touchGasDown && Math.abs(this.touchState.steerValue) > 0.25;
+    const touchDrift =
+      this.touchState.brakeSlideDrift ||
+      dualPedalDrift ||
+      (this.touchState.tapDriftLatch && Math.abs(this.touchState.steerValue) > 0.24);
+
+    this.input.left = this.keyState.left || this.touchState.steerValue < -0.05;
+    this.input.right = this.keyState.right || this.touchState.steerValue > 0.05;
+    this.input.brake = this.keyState.brake || (touchBrakeDown && !this.touchState.brakeSlideDrift && !dualPedalDrift);
+    this.input.gas = this.keyState.gas || touchGasDown;
+    this.input.drift = this.keyState.drift || touchDrift;
     this.input.boost = this.keyState.boost || this.touchState.boostPointerId !== null;
 
-    this.els.touchLeftBtn.classList.toggle('pressed', this.input.left);
-    this.els.touchRightBtn.classList.toggle('pressed', this.input.right);
-    this.els.touchBrakeBtn.classList.toggle('pressed', this.input.brake);
-    this.els.touchDriftBtn.classList.toggle('pressed', this.input.drift);
+    // Update purist analog steering rail visuals
+    const sv = this.touchState.steerPointerId !== null
+      ? this.touchState.steerValue
+      : (this.keyState.right ? 1 : 0) - (this.keyState.left ? 1 : 0);
+    if (this.els.touchSteerRail) {
+      this.els.touchSteerRail.classList.toggle('active', this.touchState.steerPointerId !== null);
+    }
+    if (this.els.touchSteerKnob) {
+      const travelPx = 56;
+      this.els.touchSteerKnob.style.transform = `translate3d(${(sv * travelPx).toFixed(1)}px, 0, 0)`;
+    }
+    if (this.els.touchSteerFill) {
+      const pct = Math.min(50, Math.abs(sv) * 46);
+      this.els.touchSteerFill.style.width = `${pct.toFixed(1)}%`;
+      this.els.touchSteerFill.style.left = sv >= 0 ? '50%' : `${(50 - pct).toFixed(1)}%`;
+    }
+
+    if (this.els.touchBrakeBtn) {
+      this.els.touchBrakeBtn.classList.toggle('pressed', touchBrakeDown);
+      this.els.touchBrakeBtn.classList.toggle('drifting', touchDrift);
+    }
     if (this.els.touchBoostBtn) this.els.touchBoostBtn.classList.toggle('pressed', this.input.boost);
-    this.els.touchGasBtn.classList.toggle('pressed', this.input.gas || (this.autoGas && !this.input.brake));
+    if (this.els.touchGasBtn) {
+      this.els.touchGasBtn.classList.toggle('pressed', touchGasDown || (this.autoGas && !this.input.brake));
+    }
   }
 
   getPlayerControls() {
     let steer = 0;
-    if (this.input.left) steer -= 1;
-    if (this.input.right) steer += 1;
-    const brake = this.input.brake ? 1 : 0;
-    const throttle = brake > 0 ? 0 : (this.autoGas || this.input.gas) ? 1 : 0;
-    return { throttle, brake, steer, drift: this.input.drift, boost: this.input.boost };
+    let isAnalogSteer = false;
+    if (this.touchState.steerPointerId !== null) {
+      steer = this.touchState.steerValue;
+      isAnalogSteer = true;
+    } else {
+      if (this.keyState.left) steer -= 1;
+      if (this.keyState.right) steer += 1;
+    }
+
+    const touchBrakeDown = this.touchState.brakePointerId !== null;
+    const touchGasDown = this.touchState.gasPointerId !== null;
+    const dualPedalDrift = touchBrakeDown && touchGasDown && Math.abs(steer) > 0.25;
+
+    let brake = 0;
+    let throttle = 0;
+    if (this.touchState.brakeSlideDrift || dualPedalDrift) {
+      // Smooth power-slide drift without killing speed!
+      brake = 0.14;
+      throttle = 0.92;
+    } else {
+      brake = this.input.brake ? 1 : 0;
+      throttle = brake > 0 ? 0 : (this.autoGas || this.input.gas) ? 1 : 0;
+    }
+    return { throttle, brake, steer, isAnalogSteer, drift: this.input.drift, boost: this.input.boost };
   }
 
   _canAffordAnyUpgrade(saveData) {
@@ -734,8 +837,9 @@ export class UIController {
 
     this.els.toggleAutogas.classList.toggle('active', settings.autoGas);
     this.els.pillAutogas.textContent = settings.autoGas ? 'AN' : 'AUS';
-    this.els.touchGasBtn.classList.toggle('auto-active', settings.autoGas);
-    this.els.touchGasSub.textContent = settings.autoGas ? 'AUTO AN' : 'VOLLGAS';
+    if (this.els.touchGasBtn) {
+      this.els.touchGasBtn.classList.toggle('auto-active', settings.autoGas);
+    }
 
     this.els.toggleSound.classList.toggle('active', settings.soundEnabled);
     this.els.pillSound.textContent = settings.soundEnabled ? 'AN' : 'AUS';
@@ -1080,9 +1184,7 @@ export class UIController {
     }
     if (this.els.touchBoostBtn) {
       this.els.touchBoostBtn.classList.toggle('ready', drsReady || drsActive);
-      if (this.els.touchBoostSub) {
-        this.els.touchBoostSub.textContent = drsActive ? 'AKTIV!' : drsReady ? 'BEREIT!' : `${drsPct}%`;
-      }
+      this.els.touchBoostBtn.classList.toggle('active', drsActive);
     }
 
     // Active DRS, Launch, Drift Charge, Drift Boost & Slipstream Slingshot Badge!

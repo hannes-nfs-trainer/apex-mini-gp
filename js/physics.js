@@ -392,11 +392,11 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const brkRate = rawBrake > car.smoothBrake ? 15.0 : 18.0;
   car.smoothBrake += (rawBrake - car.smoothBrake) * Math.min(1, dt * brkRate);
 
-  let steerSmoothRate = 10.5;
+  let steerSmoothRate = controls.isAnalogSteer ? 16.5 : 10.5;
   if (Math.abs(rawSteer) < 0.05) {
-    steerSmoothRate = 15.5; // Crisp, natural self-centering
+    steerSmoothRate = controls.isAnalogSteer ? 19.0 : 15.5; // Crisp, natural self-centering
   } else if (rawSteer * car.smoothSteer < 0) {
-    steerSmoothRate = 19.0; // Snappy counter-steer & S-curve flicks
+    steerSmoothRate = controls.isAnalogSteer ? 22.0 : 19.0; // Snappy counter-steer & S-curve flicks
   }
   // AI already outputs analog steering, so give AI slightly crisper tracking
   if (!car.isPlayer) steerSmoothRate *= 1.35;

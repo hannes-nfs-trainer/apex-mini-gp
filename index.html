@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=30">
+  <link rel="stylesheet" href="./css/style.css?v=31">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=30",
-        "./js/tracks.js": "./js/tracks.js?v=30",
-        "./js/physics.js": "./js/physics.js?v=30",
-        "./js/ai.js": "./js/ai.js?v=30",
-        "./js/ghost.js": "./js/ghost.js?v=30",
-        "./js/renderer.js": "./js/renderer.js?v=30",
-        "./js/audio.js": "./js/audio.js?v=30",
-        "./js/championship.js": "./js/championship.js?v=30",
-        "./js/ui.js": "./js/ui.js?v=30",
-        "./js/main.js": "./js/main.js?v=30"
+        "./js/config.js": "./js/config.js?v=31",
+        "./js/tracks.js": "./js/tracks.js?v=31",
+        "./js/physics.js": "./js/physics.js?v=31",
+        "./js/ai.js": "./js/ai.js?v=31",
+        "./js/ghost.js": "./js/ghost.js?v=31",
+        "./js/renderer.js": "./js/renderer.js?v=31",
+        "./js/audio.js": "./js/audio.js?v=31",
+        "./js/championship.js": "./js/championship.js?v=31",
+        "./js/ui.js": "./js/ui.js?v=31",
+        "./js/main.js": "./js/main.js?v=31"
       }
     }
   </script>
@@ -150,7 +150,7 @@
               <div class="controls-card">
                 <div class="settings-col-title">Steuerung</div>
                 <span><b>Mac:</b> WASD / Pfeile · <b>Leertaste</b> Boost (DRS) · <b>Shift</b> Drift · <b>P</b> Pause</span>
-                <span><b>iPhone:</b> Links Lenken · Rechts Gas, Bremse, Boost &amp; Drift</span>
+                <span><b>iPhone:</b> Links Analog-Lenkrad · Rechts Bremse &amp; Gas (hochziehen / beide = Drift) · ⚡ bei DRS</span>
               </div>
             </div>
 
@@ -343,27 +343,38 @@
       </div>
     </div>
 
-    <!-- Touch Controls (iPhone / Touch devices only) -->
+    <!-- Purist Touch Controls (iPhone / Touch devices only) -->
     <div id="touch-controls" class="touch-controls">
-      <div class="touch-left" id="touch-steer-pad">
-        <div class="touch-btn steer-btn" id="touch-left-btn">◀</div>
-        <div class="touch-btn steer-btn" id="touch-right-btn">▶</div>
+      <!-- Left Thumb: Minimalist Analog Steering Rail -->
+      <div class="touch-steer-zone" id="touch-steer-pad" aria-label="Analog-Lenkung">
+        <div class="steer-rail" id="touch-steer-rail">
+          <span class="steer-chev steer-chev-l">‹</span>
+          <span class="steer-center-tick"></span>
+          <div class="steer-fill" id="touch-steer-fill"></div>
+          <div class="steer-knob" id="touch-steer-knob"></div>
+          <span class="steer-chev steer-chev-r">›</span>
+        </div>
       </div>
-      <div class="touch-right touch-right-grid">
-        <div class="touch-btn boost-btn" id="touch-boost-btn">
-          <span>⚡ BOOST</span>
-          <small id="touch-boost-sub">DRS</small>
+
+      <!-- Right Thumb: 2 Minimalist Circular Pedals + Contextual DRS Ring -->
+      <div class="touch-right-purist">
+        <div class="touch-circle boost-circle" id="touch-boost-btn" aria-label="DRS Boost">
+          <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
+            <path d="M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5L13 2Z" fill="currentColor"/>
+          </svg>
         </div>
-        <div class="touch-btn drift-btn" id="touch-drift-btn">
-          <span>DRIFT</span>
-          <small>SLIDE</small>
-        </div>
-        <div class="touch-btn brake-btn" id="touch-brake-btn">
-          <span>BREMSE</span>
-        </div>
-        <div class="touch-btn gas-btn" id="touch-gas-btn">
-          <span>GAS</span>
-          <small id="touch-gas-sub">VOLLGAS</small>
+        <div class="touch-pedals-row">
+          <div class="touch-circle brake-circle" id="touch-brake-btn" aria-label="Bremse & Drift">
+            <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
+              <path d="M6 12H18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="touch-circle gas-circle" id="touch-gas-btn" aria-label="Gas">
+            <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
+              <path d="M7 15L12 9L17 15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="auto-dot" id="touch-gas-dot"></span>
+          </div>
         </div>
       </div>
     </div>
@@ -576,6 +587,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=30"></script>
+  <script type="module" src="./js/main.js?v=31"></script>
 </body>
 </html>
