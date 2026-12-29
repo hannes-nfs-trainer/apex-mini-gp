@@ -139,6 +139,9 @@ class ApexMiniGP {
 
     this.accumulator = 0;
     this.lastFrameTime = performance.now();
+    this._fpsFrames = 0;
+    this._fpsAccum = 0;
+    this._staticScreenRendered = false;
     this._sortedCars = [];
     this._hudExtras = { sessionMode: 'race', weather: null, ghostData: null };
     this._renderExtras = { weather: null, rivalDriverId: null, ghostPose: null };
@@ -153,6 +156,11 @@ class ApexMiniGP {
     window.addEventListener('touchstart', wakeAudio, { capture: true, passive: true });
     window.addEventListener('keydown', wakeAudio, { capture: true, passive: true });
     window.addEventListener('click', wakeAudio, { capture: true, passive: true });
+
+    // Re-render paused/results/podium backdrops cleanly whenever viewport size changes
+    const markStaticDirty = () => { this._staticScreenRendered = false; };
+    window.addEventListener('resize', markStaticDirty, { passive: true });
+    window.addEventListener('orientationchange', markStaticDirty, { passive: true });
 
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -1169,13 +1177,37 @@ class ApexMiniGP {
   loop(now) {
     requestAnimationFrame((ts) => this.loop(ts));
 
-    // Clamp frameDt cleanly to 50ms to prevent death-spiral stutter spikes after OS/tab hitches
+    // Clamp frameDt cleanly to 45ms to prevent death-spiral stutter spikes after OS/tab hitches
     const rawDt = (now - this.lastFrameTime) / 1000;
-    const frameDt = Math.min(0.05, Math.max(0.001, rawDt));
+    let frameDt = Math.min(0.045, Math.max(0.001, rawDt));
     this.lastFrameTime = now;
+
+    // Eliminate OS rAF timer micro-jitter on 60Hz, 120Hz (ProMotion) & 144Hz displays -> silky frame pacing!
+    if (Math.abs(frameDt - 1 / 60) < 0.0014) frameDt = 1 / 60;
+    else if (Math.abs(frameDt - 1 / 120) < 0.0008) frameDt = 1 / 120;
+    else if (Math.abs(frameDt - 1 / 144) < 0.0006) frameDt = 1 / 144;
+
+    // Live FPS monitor (updates HUD pill at 2 Hz -> zero overhead!)
+    this._fpsFrames++;
+    this._fpsAccum += rawDt > 0 && rawDt < 0.5 ? rawDt : frameDt;
+    if (this._fpsAccum >= 0.5) {
+      this.ui.updateFpsDisplay(this._fpsFrames / this._fpsAccum);
+      this._fpsFrames = 0;
+      this._fpsAccum = 0;
+    }
 
     // Dynamic F1 Action Soundtrack across Menu, Garage, Countdown, Racing & Pause!
     this.audio.updateAmbientMusic(frameDt, this.state, this.playerCar);
+
+    if (this.state === 'paused' || this.state === 'results' || this.state === 'podium') {
+      // Static overlay screen -> render once on entry instead of spinning the GPU 120x/sec!
+      if (!this._staticScreenRendered) {
+        this.renderer.render();
+        this._staticScreenRendered = true;
+      }
+      return;
+    }
+    this._staticScreenRendered = false;
 
     if (this.state === 'garage') {
       this.renderer.renderGarageShowroom(frameDt, !this.ui.isGarageDragging);
@@ -1222,25 +1254,20 @@ class ApexMiniGP {
       return;
     }
 
-    if (this.state === 'paused' || this.state === 'results' || this.state === 'podium') {
-      this.renderer.render();
-      return;
-    }
-
     this.accumulator += frameDt;
-    // Eliminate 60 Hz display micro-jitter (prevents alternating 0-step / 2-step beat stutter!)
+    // Snap accumulator cleanly on 60Hz boundary to prevent alternating 0-step / 2-step beat stutter!
     if (Math.abs(this.accumulator - FIXED_DT) < 0.0018) {
       this.accumulator = FIXED_DT;
     }
     let steps = 0;
-    while (this.accumulator >= FIXED_DT && steps < 3) {
+    while (this.accumulator >= FIXED_DT && steps < 2) {
       snapshotCarStates(this.cars);
       this.stepSimulation(FIXED_DT);
       this.accumulator -= FIXED_DT;
       steps++;
       if (this.state === 'results') break;
     }
-    if (this.accumulator > FIXED_DT * 2) {
+    if (this.accumulator > FIXED_DT * 1.5) {
       this.accumulator = 0;
     }
 

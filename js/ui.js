@@ -171,6 +171,7 @@ export class UIController {
       hudDrsBar: document.getElementById('hud-drs-bar'),
       hudDriftBadge: document.getElementById('hud-drift-badge'),
       hudPitAlert: document.getElementById('hud-pit-alert'),
+      hudFps: document.getElementById('hud-fps'),
 
       startLights: document.getElementById('start-lights'),
       lightDots: Array.from(document.querySelectorAll('#start-lights .light-dot')),
@@ -1658,6 +1659,15 @@ export class UIController {
     });
   }
 
+  updateFpsDisplay(fps) {
+    if (!this.els.hudFps) return;
+    const rounded = Math.max(1, Math.round(fps || 0));
+    if (this._lastFpsText === rounded) return;
+    this._lastFpsText = rounded;
+    this.els.hudFps.textContent = `${rounded} FPS`;
+    this.els.hudFps.classList.toggle('warn', rounded < 50);
+  }
+
   showBanner(text, duration = 1.6) {
     this.els.raceBanner.textContent = text;
     this.els.raceBanner.classList.remove('hidden');
@@ -1814,61 +1824,64 @@ export class UIController {
       this.els.touchBoostBtn.classList.toggle('active', drsActive);
     }
 
-    // Active DRS, Launch, Drift Charge, Drift Boost & Slipstream Slingshot Badge!
-    const badge = this.els.hudDriftBadge;
-    badge.classList.remove('boost-super', 'boost-ultra', 'boost-slip');
+    // Active DRS, Launch, Drift Charge, Drift Boost & Slipstream Slingshot Badge (diff-cached -> zero idle DOM writes!)
+    let badgeText = '';
+    let badgeClass = '';
     if (drsActive) {
-      badge.classList.remove('hidden');
-      badge.classList.add('boost-super');
-      badge.textContent = '⚡ DRS BOOST AKTIV +18%!';
+      badgeClass = 'boost-super';
+      badgeText = '⚡ DRS BOOST AKTIV +18%!';
     } else if ((playerCar.launchBoostTimer || 0) > 0) {
-      badge.classList.remove('hidden');
-      badge.classList.add('boost-super');
-      badge.textContent = '🚀 LAUNCH CONTROL BOOST!';
+      badgeClass = 'boost-super';
+      badgeText = '🚀 LAUNCH CONTROL BOOST!';
     } else if (playerCar.driftBoostTimer > 0) {
-      badge.classList.remove('hidden');
       const bonusPct = Math.round(14 + (playerCar.driftBoostPower || 0) * 21);
       if (playerCar.driftBoostTier >= 3) {
-        badge.classList.add('boost-ultra');
-        badge.textContent = `🚀 ULTRA DRIFT BOOST +${bonusPct}%!`;
+        badgeClass = 'boost-ultra';
+        badgeText = `🚀 ULTRA DRIFT BOOST +${bonusPct}%!`;
       } else if (playerCar.driftBoostTier >= 2) {
-        badge.classList.add('boost-super');
-        badge.textContent = `⚡ SUPER DRIFT BOOST +${bonusPct}%!`;
+        badgeClass = 'boost-super';
+        badgeText = `⚡ SUPER DRIFT BOOST +${bonusPct}%!`;
       } else {
-        badge.textContent = `🔥 DRIFT BOOST +${bonusPct}%!`;
+        badgeText = `🔥 DRIFT BOOST +${bonusPct}%!`;
       }
     } else if (playerCar.inSlipstream) {
-      badge.classList.remove('hidden');
-      badge.classList.add('boost-slip');
+      badgeClass = 'boost-slip';
       const pct = Math.round(playerCar.slipstreamCharge * 100);
-      badge.textContent = pct >= 30 ? '💨 WINDSCHATTEN · AUSSCHEREN ZUM ÜBERHOLEN!' : `💨 WINDSCHATTEN ${pct}%`;
+      badgeText = pct >= 30 ? '💨 WINDSCHATTEN · AUSSCHEREN ZUM ÜBERHOLEN!' : `💨 WINDSCHATTEN ${pct}%`;
     } else if (playerCar.slipstreamBoostTimer > 0) {
-      badge.classList.remove('hidden');
-      badge.classList.add('boost-slip');
-      badge.textContent = '⚡ SLINGSHOT BOOST +16%!';
+      badgeClass = 'boost-slip';
+      badgeText = '⚡ SLINGSHOT BOOST +16%!';
     } else if (playerCar.tiresRuined && Math.abs(playerCar.steerAngle || 0) > 0.16 && Math.abs(playerCar.speed || 0) > 10) {
-      badge.classList.remove('hidden');
-      badge.textContent = '🛞 REIFEN KAPUTT · KEIN DRIFT!';
+      badgeText = '🛞 REIFEN KAPUTT · KEIN DRIFT!';
     } else if (playerCar.isDrifting && playerCar.driftIntensity > 0.16) {
-      badge.classList.remove('hidden');
       const pct = Math.min(100, Math.round((playerCar.driftCharge / 2.5) * 100));
       if (playerCar.driftCharge >= 1.85) {
-        badge.classList.add('boost-ultra');
-        badge.textContent = `🚀 ULTRA-BOOST BEREIT! (${pct}%)`;
+        badgeClass = 'boost-ultra';
+        badgeText = `🚀 ULTRA-BOOST BEREIT! (${pct}%)`;
       } else if (playerCar.driftCharge >= 0.95) {
-        badge.classList.add('boost-super');
-        badge.textContent = `⚡ SUPER-BOOST LÄDT (${pct}%)`;
+        badgeClass = 'boost-super';
+        badgeText = `⚡ SUPER-BOOST LÄDT (${pct}%)`;
       } else if (playerCar.driftCharge >= 0.22) {
-        badge.textContent = `🔥 MINI-BOOST LÄDT (${pct}%)`;
+        badgeText = `🔥 MINI-BOOST LÄDT (${pct}%)`;
       } else {
-        badge.textContent = `🔥 DRIFT LÄDT...`;
+        badgeText = `🔥 DRIFT LÄDT...`;
       }
     } else if (playerCar.activeBranchLabel) {
-      badge.classList.remove('hidden');
-      badge.classList.add('boost-slip');
-      badge.textContent = `🔀 ABZWEIGUNG · ${playerCar.activeBranchLabel}`;
-    } else {
-      badge.classList.add('hidden');
+      badgeClass = 'boost-slip';
+      badgeText = `🔀 ABZWEIGUNG · ${playerCar.activeBranchLabel}`;
+    }
+    const badgeKey = `${badgeClass}|${badgeText}`;
+    if (c.badgeKey !== badgeKey) {
+      c.badgeKey = badgeKey;
+      const badge = this.els.hudDriftBadge;
+      badge.classList.remove('boost-super', 'boost-ultra', 'boost-slip');
+      if (badgeText) {
+        badge.classList.remove('hidden');
+        if (badgeClass) badge.classList.add(badgeClass);
+        badge.textContent = badgeText;
+      } else {
+        badge.classList.add('hidden');
+      }
     }
 
     if (this.pitStopsEnabled && mode === 'race') {
@@ -1910,40 +1923,50 @@ export class UIController {
       if (c.fBurn !== fBurn) { c.fBurn = fBurn; this.els.hudFuelBurn.textContent = fBurn; }
 
       const onFinalLap = this.totalLaps < 900 && playerCar.lap >= this.totalLaps;
+      let alertText = '';
+      let alertWarnOrange = false;
       if (playerCar.towState && playerCar.towState !== 'none') {
-        this.els.hudPitAlert.classList.remove('hidden');
-        this.els.hudPitAlert.classList.add('warn-orange');
-        this.els.hudPitAlert.textContent =
+        alertWarnOrange = true;
+        alertText =
           playerCar.towState === 'stopping' || playerCar.towState === 'arriving'
             ? '⛽ TANK LEER · ABSCHLEPPWAGEN KOMMT'
             : '🚛 ABSCHLEPPWAGEN → BOXENSTOPP';
       } else if (playerCar.pitState !== 'none') {
-        this.els.hudPitAlert.classList.remove('hidden', 'warn-orange');
-        this.els.hudPitAlert.textContent =
-          playerCar.pitState === 'servicing' ? 'APEX CREW ARBEITET...' : 'BOXENGASSE · LIMITER';
+        alertText = playerCar.pitState === 'servicing' ? 'APEX CREW ARBEITET...' : 'BOXENGASSE · LIMITER';
       } else if (playerCar.inLimpMode) {
-        this.els.hudPitAlert.classList.remove('hidden', 'warn-orange');
-        this.els.hudPitAlert.textContent = 'TANK LEER · ABSCHLEPPWAGEN!';
+        alertText = 'TANK LEER · ABSCHLEPPWAGEN!';
       } else if (playerCar.tiresRuined) {
-        this.els.hudPitAlert.classList.remove('hidden', 'warn-orange');
-        this.els.hudPitAlert.textContent = onFinalLap ? '🛞 REIFEN KAPUTT · ZIEL LINIE!' : '🛞 REIFEN KAPUTT · SPEED-LIMIT!';
+        alertText = onFinalLap ? '🛞 REIFEN KAPUTT · ZIEL LINIE!' : '🛞 REIFEN KAPUTT · SPEED-LIMIT!';
       } else if (!onFinalLap && (tire < 25 || fuel < 25)) {
-        this.els.hudPitAlert.classList.remove('hidden');
-        this.els.hudPitAlert.classList.toggle('warn-orange', tire >= 14 && fuel >= 14);
-        this.els.hudPitAlert.textContent =
+        alertWarnOrange = tire >= 14 && fuel >= 14;
+        alertText =
           tire < 25 && fuel < 25 ? 'BOX! REIFEN & TANK' : tire < 25 ? 'BOX! REIFEN <25%' : 'BOX! BENZIN <25%';
-      } else {
-        this.els.hudPitAlert.classList.add('hidden');
+      }
+      const alertKey = `${alertWarnOrange ? 1 : 0}|${alertText}`;
+      if (c.alertKey !== alertKey) {
+        c.alertKey = alertKey;
+        if (alertText) {
+          this.els.hudPitAlert.classList.remove('hidden');
+          this.els.hudPitAlert.classList.toggle('warn-orange', alertWarnOrange);
+          this.els.hudPitAlert.textContent = alertText;
+        } else {
+          this.els.hudPitAlert.classList.add('hidden');
+          this.els.hudPitAlert.classList.remove('warn-orange');
+        }
       }
     }
 
     // Quick In-Pit Tire Compound Picker!
     if (this.els.pitCompoundPicker) {
       const showPicker = mode === 'race' && (playerCar.pitState === 'entering' || playerCar.pitState === 'servicing');
-      this.els.pitCompoundPicker.classList.toggle('hidden', !showPicker);
-      if (showPicker) {
-        const activePick = playerCar.nextPitCompound || playerCar.tireCompound || 'soft';
-        this.els.pitCompBtns.forEach((b) => b.classList.toggle('selected', b.dataset.pitcomp === activePick));
+      const activePick = showPicker ? (playerCar.nextPitCompound || playerCar.tireCompound || 'soft') : '';
+      const pickerKey = `${showPicker ? 1 : 0}|${activePick}`;
+      if (c.pickerKey !== pickerKey) {
+        c.pickerKey = pickerKey;
+        this.els.pitCompoundPicker.classList.toggle('hidden', !showPicker);
+        if (showPicker) {
+          this.els.pitCompBtns.forEach((b) => b.classList.toggle('selected', b.dataset.pitcomp === activePick));
+        }
       }
     }
 

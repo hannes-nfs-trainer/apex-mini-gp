@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=56">
+  <link rel="stylesheet" href="./css/style.css?v=57">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=56",
-        "./js/tracks.js": "./js/tracks.js?v=56",
-        "./js/physics.js": "./js/physics.js?v=56",
-        "./js/ai.js": "./js/ai.js?v=56",
-        "./js/ghost.js": "./js/ghost.js?v=56",
-        "./js/renderer.js": "./js/renderer.js?v=56",
-        "./js/audio.js": "./js/audio.js?v=56",
-        "./js/championship.js": "./js/championship.js?v=56",
-        "./js/ui.js": "./js/ui.js?v=56",
-        "./js/main.js": "./js/main.js?v=56"
+        "./js/config.js": "./js/config.js?v=57",
+        "./js/tracks.js": "./js/tracks.js?v=57",
+        "./js/physics.js": "./js/physics.js?v=57",
+        "./js/ai.js": "./js/ai.js?v=57",
+        "./js/ghost.js": "./js/ghost.js?v=57",
+        "./js/renderer.js": "./js/renderer.js?v=57",
+        "./js/audio.js": "./js/audio.js?v=57",
+        "./js/championship.js": "./js/championship.js?v=57",
+        "./js/ui.js": "./js/ui.js?v=57",
+        "./js/main.js": "./js/main.js?v=57"
       }
     }
   </script>
@@ -328,6 +328,7 @@
     <!-- Top Right: Controls + Mini-Map -->
     <div class="hud-top-right">
       <div class="hud-actions">
+        <span id="hud-fps" class="hud-fps" title="Aktuelle Bildrate">-- FPS</span>
         <button id="btn-hud-mute" class="icon-btn" type="button" aria-label="Ton an/aus">🔊</button>
         <button id="btn-hud-pause" class="icon-btn" type="button" aria-label="Pause">⏸</button>
       </div>
@@ -751,6 +752,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=56"></script>
+  <script type="module" src="./js/main.js?v=57"></script>
 </body>
 </html>

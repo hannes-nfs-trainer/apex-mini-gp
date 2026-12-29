@@ -1,7 +1,7 @@
 // Arcade formula physics with Drift Mode, speed/drift-scaled wear & 8-bay F1 team pit stops
 
 import { PHYSICS, DIFFICULTY_PRESETS, TIRE_COMPOUNDS, getPlayerUpgradeStats } from './config.js';
-import { queryTrackSurface, getExactSurfaceY, getFastSurfaceY, samplePitAtS, sampleTrackAtS, sampleBranchAtS } from './tracks.js';
+import { queryTrackSurface, getExactSurfaceY, getFastSurfaceY, samplePitAtS, sampleTrackAtS, sampleBranchAtS, OBSTACLE_GRID_CELL } from './tracks.js';
 
 export function createCarState(driver, gridSlot, gridIndex, track = null) {
   const initTrackIdx = track ? Math.floor((gridSlot.s / track.totalLength) * track.sampleCount) % track.sampleCount : 0;
@@ -270,7 +270,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   let fwdSpeed = car.vx * fwdX + car.vz * fwdZ;
   let latSpeed = car.vx * rightX + car.vz * rightZ;
 
-  const q = queryTrackSurface(track, car.x, car.z, car.trackIndex);
+  const q = queryTrackSurface(track, car.x, car.z, car.trackIndex, 34, false);
   car.trackIndex = q.index;
   car.surface = q.surface;
 
@@ -943,7 +943,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   resolveObstacleCollisions(car, track, nFwdX, nFwdZ, !wantReverse && rawThrottle > 0.15);
 
   // Continuous 3D guardrail barrier containment (ALWAYS enforced even after hitting a trackside bollard!)
-  const postQ = queryTrackSurface(track, car.x, car.z, car.trackIndex);
+  const postQ = queryTrackSurface(track, car.x, car.z, car.trackIndex, 34, track.hasElevation && !car.isPlayer);
   car.trackIndex = postQ.index;
 
   // On the player's FINAL LAP (or when Pit Stops are disabled), keep the pit-entry mouth softly sealed
@@ -1258,7 +1258,7 @@ function stepTowSequence(car, track, raceTime, dt, totalLaps, upg = null) {
     car.x += car.vx * dt;
     car.z += car.vz * dt;
 
-    const q = queryTrackSurface(track, car.x, car.z, car.trackIndex);
+    const q = queryTrackSurface(track, car.x, car.z, car.trackIndex, 34, false);
     car.trackIndex = q.index;
     snapCarToTrackSurface(car, track, q);
 
@@ -1282,7 +1282,7 @@ function stepTowSequence(car, track, raceTime, dt, totalLaps, upg = null) {
     }
   } else if (car.towState === 'arriving') {
     car.towTimer += dt;
-    const q = queryTrackSurface(track, car.x, car.z, car.trackIndex);
+    const q = queryTrackSurface(track, car.x, car.z, car.trackIndex, 34, false);
     car.trackIndex = q.index;
     const trackFwd = sampleTrackAtS(track, q.sample.s);
     const goalPt = sampleTrackAtS(track, q.sample.s + hitchGap);
@@ -1411,7 +1411,7 @@ function stepTowSequence(car, track, raceTime, dt, totalLaps, upg = null) {
     }
   }
 
-  const q = queryTrackSurface(track, car.x, car.z, car.trackIndex);
+  const q = queryTrackSurface(track, car.x, car.z, car.trackIndex, 34, false);
   car.trackIndex = q.index;
   updateLapProgress(car, track, q.sample, raceTime, totalLaps, true);
 }
@@ -1688,7 +1688,7 @@ function stepPitSequence(car, track, raceTime, dt, totalLaps, upg = null) {
   }
 
   snapCarToTrackSurface(car, track);
-  const q = queryTrackSurface(track, car.x, car.z, car.trackIndex);
+  const q = queryTrackSurface(track, car.x, car.z, car.trackIndex, 34, false);
   car.trackIndex = q.index;
   updateLapProgress(car, track, q.sample, raceTime, totalLaps, false);
 }
@@ -1759,12 +1759,23 @@ function updateLapProgress(car, track, sample, raceTime, totalLaps, isTowed = fa
 function resolveObstacleCollisions(car, track, fwdX, fwdZ, guideForward = false) {
   const carR = PHYSICS.carRadius;
   let anyHit = false;
+  const grid = track.obstacleGrid;
 
   // 2 quick separation passes guarantee solid, zero-clipping contact even in corners & pillar clusters!
   for (let pass = 0; pass < 2; pass++) {
     let passHit = false;
-    for (let l = 0; l < 2; l++) {
-      const list = l === 0 ? track.obstacles : track.sceneryObstacles;
+    let listCount = 2;
+    let gridBucket = null;
+    if (grid) {
+      const cx = Math.floor(car.x / OBSTACLE_GRID_CELL);
+      const cz = Math.floor(car.z / OBSTACLE_GRID_CELL);
+      gridBucket = grid.get(((cx + 512) << 12) | ((cz + 512) & 0xfff));
+      if (!gridBucket || gridBucket.length === 0) break;
+      listCount = 1;
+    }
+
+    for (let l = 0; l < listCount; l++) {
+      const list = grid ? gridBucket : (l === 0 ? track.obstacles : track.sceneryObstacles);
       if (!list || list.length === 0) continue;
 
       for (let i = 0; i < list.length; i++) {

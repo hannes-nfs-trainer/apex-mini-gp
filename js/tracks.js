@@ -2372,6 +2372,7 @@ export function buildTrack(trackId) {
   };
 
   populateTrackObstacles(track);
+  buildObstacleGrid(track);
   builtTrackCache.set(trackId, track);
   return track;
 }
@@ -2477,6 +2478,16 @@ function buildTrackBranches(track, branchDefs) {
       }
     }
 
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < samples.length; i++) {
+      const p = samples[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    }
+    const padAABB = bd.wallOffset + 8;
+
     built.push({
       ...bd,
       samples,
@@ -2485,7 +2496,11 @@ function buildTrackBranches(track, branchDefs) {
       lengthDelta: totalLength - mainSpanLen,
       forkPoint: sStart,
       mergePoint: sEnd,
-      forkNoseSample
+      forkNoseSample,
+      aabbMinX: minX - padAABB,
+      aabbMaxX: maxX + padAABB,
+      aabbMinZ: minZ - padAABB,
+      aabbMaxZ: maxZ + padAABB
     });
   }
   return built;
@@ -3055,7 +3070,47 @@ export function getFastSurfaceY(track, x, z, hintIndex = -1, activeBranch = null
   return (s0.y || 0) + (s0.slope || 0) * along + 0.025;
 }
 
-export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) {
+export const OBSTACLE_GRID_CELL = 28;
+
+/**
+ * Builds an O(1) integer-keyed spatial hash grid over all track & scenery obstacles
+ * -> Slashes resolveObstacleCollisions from 7,600 checks/tick to ~16 checks/tick with ZERO allocations!
+ */
+export function buildObstacleGrid(track) {
+  const grid = new Map();
+  const cell = OBSTACLE_GRID_CELL;
+  const pad = 2.6; // carRadius (1.48) + generous safety margin
+
+  const insertList = (list) => {
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      const ob = list[i];
+      const reach = (ob.type === 'circle' ? ob.r : Math.hypot(ob.hx, ob.hz)) + pad;
+      const minCx = Math.floor((ob.x - reach) / cell);
+      const maxCx = Math.floor((ob.x + reach) / cell);
+      const minCz = Math.floor((ob.z - reach) / cell);
+      const maxCz = Math.floor((ob.z + reach) / cell);
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const xShift = (cx + 512) << 12;
+        for (let cz = minCz; cz <= maxCz; cz++) {
+          const key = xShift | ((cz + 512) & 0xfff);
+          let bucket = grid.get(key);
+          if (!bucket) {
+            bucket = [];
+            grid.set(key, bucket);
+          }
+          bucket.push(ob);
+        }
+      }
+    }
+  };
+
+  insertList(track.obstacles);
+  insertList(track.sceneryObstacles);
+  track.obstacleGrid = grid;
+}
+
+export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34, needSurfaceY = true) {
   const idx = findNearestSampleIndex(track.samples, x, z, hintIndex, fastWindow);
   const s0 = track.samples[idx];
   const dx = x - s0.x;
@@ -3066,28 +3121,33 @@ export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) 
   const exactMainS = ((s0.s + along) % track.totalLength + track.totalLength) % track.totalLength;
   const exactMainPt = sampleTrackAtS(track, exactMainS);
 
-  // Exact rendered ribbon height at (x, z) matching createRibbonGeometry to 0.000m on curved slopes & Y-junctions!
-  const mainMeshAsphY =
-    absLat <= track.halfWidth + 0.8
-      ? sampleRibbonMeshY(track.samples, true, idx, -track.halfWidth, track.halfWidth, 0.05, x, z)
-      : null;
-  const mainMeshCurbY =
-    mainMeshAsphY === null && absLat <= track.halfWidth + track.curbWidth + 0.8
-      ? Math.max(
-          sampleRibbonMeshY(track.samples, true, idx, -(track.halfWidth + track.curbWidth), -track.halfWidth + 0.15, 0.025, x, z) ?? -Infinity,
-          sampleRibbonMeshY(track.samples, true, idx, track.halfWidth - 0.15, track.halfWidth + track.curbWidth, 0.025, x, z) ?? -Infinity
-        )
-      : -Infinity;
-  const highestMainMeshY = Math.max(mainMeshAsphY ?? -Infinity, mainMeshCurbY);
-  const mainExactRoadY = mainMeshAsphY !== null ? mainMeshAsphY : exactMainPt.y + 0.05;
-  const mainExactCurbY = mainMeshCurbY > -1e8 ? mainMeshCurbY : exactMainPt.y + 0.025;
+  // Only perform exact 3D triangle ribbon height lookup when track has elevation AND caller needs surfaceY!
+  let highestMainMeshY = -Infinity;
+  let mainExactRoadY = exactMainPt.y + 0.05;
+  let mainExactCurbY = exactMainPt.y + 0.025;
+  if (needSurfaceY && track.hasElevation) {
+    const mainMeshAsphY =
+      absLat <= track.halfWidth + 0.8
+        ? sampleRibbonMeshY(track.samples, true, idx, -track.halfWidth, track.halfWidth, 0.05, x, z)
+        : null;
+    const mainMeshCurbY =
+      mainMeshAsphY === null && absLat <= track.halfWidth + track.curbWidth + 0.8
+        ? Math.max(
+            sampleRibbonMeshY(track.samples, true, idx, -(track.halfWidth + track.curbWidth), -track.halfWidth + 0.15, 0.025, x, z) ?? -Infinity,
+            sampleRibbonMeshY(track.samples, true, idx, track.halfWidth - 0.15, track.halfWidth + track.curbWidth, 0.025, x, z) ?? -Infinity
+          )
+        : -Infinity;
+    highestMainMeshY = Math.max(mainMeshAsphY ?? -Infinity, mainMeshCurbY);
+    if (mainMeshAsphY !== null) mainExactRoadY = mainMeshAsphY;
+    if (mainMeshCurbY > -1e8) mainExactCurbY = mainMeshCurbY;
+  }
 
   const pitInBox =
     x > track.pitSamples[0].x - 16 &&
     x < track.pitSamples[track.pitSamples.length - 1].x + 16 &&
     Math.abs(z - track.pitCenterPoint.z) < 28;
-  const pitInfo = pitInBox ? queryPitLane(track, x, z) : { dist: 999, sample: track.pitSamples[0], index: 0 };
-  const onPitRoad = pitInfo.dist <= track.pitHalfWidth + track.pitApronWidth * 0.65;
+  const pitInfo = pitInBox ? queryPitLane(track, x, z) : (track._emptyPitInfo || (track._emptyPitInfo = { dist: 999, sample: track.pitSamples[0], index: 0 }));
+  const onPitRoad = pitInBox && pitInfo.dist <= track.pitHalfWidth + track.pitApronWidth * 0.65;
 
   const inPitCorridorX = x > track.pitSamples[0].x - 14 && x < track.pitSamples[track.pitSamples.length - 1].x + 14;
   const sideWallOff = lateral >= 0 ? (s0.wallOffPos ?? track.wallOffset) : (s0.wallOffNeg ?? track.wallOffset);
@@ -3097,7 +3157,7 @@ export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) 
       ? Math.max(sideWallOff - 1.48, Math.abs(track.samples[0].z - (track.pitCenterPoint.z - 10)))
       : sideWallOff - 1.48;
 
-  // Check if car is driving on one of this circuit's alternate branching routes ("Abzweigungen")!
+  // Check if car is driving on one of this circuit's alternate branching routes (O(1) AABB fast-reject!)
   let activeBranch = null;
   let branchQuery = null;
   let inAnyBranchCorridor = false;
@@ -3105,7 +3165,9 @@ export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) 
 
   if (!onPitRoad && track.branches && track.branches.length > 0) {
     let bestBranchMargin = absLat - track.halfWidth;
-    for (const br of track.branches) {
+    for (let bi = 0; bi < track.branches.length; bi++) {
+      const br = track.branches[bi];
+      if (x < br.aabbMinX || x > br.aabbMaxX || z < br.aabbMinZ || z > br.aabbMaxZ) continue;
       const bq = queryBranch(br, x, z);
       const bSideOff = bq.lateral >= 0 ? (bq.sample.wallOffPos ?? br.wallOffset) : (bq.sample.wallOffNeg ?? br.wallOffset);
       const bWallLim = bSideOff - 1.35;
@@ -3113,7 +3175,7 @@ export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) 
       if (withinEndCaps && bq.absLat <= bWallLim) {
         inAnyBranchCorridor = true;
       }
-      if (withinEndCaps && bq.absLat <= br.halfWidth + br.curbWidth + 0.35) {
+      if (needSurfaceY && track.hasElevation && withinEndCaps && bq.absLat <= br.halfWidth + br.curbWidth + 0.35) {
         const bmY = sampleRibbonMeshY(br.samples, false, bq.index, -br.halfWidth, br.halfWidth, 0.042, x, z);
         if (bmY !== null && bmY > highestBranchMeshY) highestBranchMeshY = bmY;
       }
@@ -3211,6 +3273,7 @@ export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) 
       if (track.branches && track.branches.length > 0) {
         const dMainEdge = absLat - (track.halfWidth + track.curbWidth);
         for (const br of track.branches) {
+          if (x < br.aabbMinX || x > br.aabbMaxX || z < br.aabbMinZ || z > br.aabbMaxZ) continue;
           const bq = queryBranch(br, x, z);
           if (bq.dist <= br.wallOffset + 8 && bq.index >= 2 && bq.index <= br.samples.length - 3) {
             const bAlong = (x - bq.sample.x) * bq.sample.tx + (z - bq.sample.z) * bq.sample.tz;

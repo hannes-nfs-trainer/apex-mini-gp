@@ -1325,7 +1325,10 @@ export class SoundEngine {
     if (!this.unlocked || !this.ctx || !this.enabled || !this.racingActive || !playerCar || this.appHidden) return;
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     const now = this.ctx.currentTime;
-    const dt = Math.min(0.05, Math.max(0.004, now - (this.lastUpdateTime || now - 0.016)));
+    // Throttle WebAudio parameter scheduling to ~30 Hz (smooth 60-180ms time constants -> identical audio, 4x less main-thread overhead on 120Hz!)
+    const rawDt = now - (this.lastUpdateTime || 0);
+    if (this.lastUpdateTime && rawDt < 0.032) return;
+    const dt = Math.min(0.06, Math.max(0.008, rawDt || 0.033));
     this.lastUpdateTime = now;
 
     const absSpeed = Math.abs(playerCar.speed || 0);
