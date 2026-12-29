@@ -3290,11 +3290,13 @@ export class GameRenderer {
 
     // Smooth 3D World-Space Follow Camera tracking the interpolated player car elevation & boost rush!
     if (playerCar) {
+      const isCompactPhone = Math.min(window.innerWidth, window.innerHeight) <= 500;
       const followAlpha = 1 - Math.exp(-7.5 * dt);
       const aheadAlpha = 1 - Math.exp(-3.8 * dt);
 
-      const desiredAheadX = Math.max(-18, Math.min(18, playerCar.vx * 0.36));
-      const desiredAheadZ = Math.max(-14, Math.min(14, playerCar.vz * 0.32));
+      const aheadScale = isCompactPhone ? 0.84 : 1.0;
+      const desiredAheadX = Math.max(-18, Math.min(18, playerCar.vx * 0.36)) * aheadScale;
+      const desiredAheadZ = Math.max(-14, Math.min(14, playerCar.vz * 0.32)) * aheadScale;
       this.camLookAhead.x += (desiredAheadX - this.camLookAhead.x) * aheadAlpha;
       this.camLookAhead.z += (desiredAheadZ - this.camLookAhead.z) * aheadAlpha;
 
@@ -3307,15 +3309,24 @@ export class GameRenderer {
       const speedRatio = Math.min(1, Math.abs(playerCar.speed) / PHYSICS.maxSpeed);
       const targetZoom =
         playerCar.pitState === 'servicing'
-          ? -22
+          ? (isCompactPhone ? -14 : -20)
           : playerCar.pitState === 'entering'
-          ? -10
-          : speedRatio * 10.5;
+          ? (isCompactPhone ? -7 : -10)
+          : speedRatio * (isCompactPhone ? 7.5 : 10.0);
       this.camZoomExtra += (targetZoom - this.camZoomExtra) * (1 - Math.exp(-3.6 * dt));
 
-      // Subtle dynamic FOV rush when Drift Boost or Slipstream Slingshot fires!
-      const boostActive = playerCar.driftBoostTimer > 0 || playerCar.slipstreamBoostTimer > 0;
-      const targetFovExtra = playerCar.driftBoostTimer > 0 && playerCar.driftBoostTier >= 2 ? 4.8 : boostActive ? 3.2 : 0;
+      // Subtle dynamic FOV rush when Drift Boost, DRS, Launch or Slipstream Slingshot fires!
+      const boostActive =
+        playerCar.driftBoostTimer > 0 ||
+        playerCar.slipstreamBoostTimer > 0 ||
+        (playerCar.drsActiveTimer || 0) > 0 ||
+        (playerCar.launchBoostTimer || 0) > 0;
+      const targetFovExtra =
+        (playerCar.driftBoostTimer > 0 && playerCar.driftBoostTier >= 2) || (playerCar.drsActiveTimer || 0) > 0
+          ? 4.6
+          : boostActive
+          ? 3.2
+          : 0;
       this.camFovExtra += (targetFovExtra - this.camFovExtra) * (1 - Math.exp(-5.0 * dt));
       const desiredFov = 44 + this.camFovExtra;
       if (Math.abs(this.camera.fov - desiredFov) > 0.05) {
@@ -3390,8 +3401,11 @@ export class GameRenderer {
   }
 
   _applyCameraTransform() {
-    const height = 68 + this.camZoomExtra;
-    const backZ = 42 + this.camZoomExtra * 0.62;
+    // Keep exact 58.3° overview angle (backZ / height = 0.6176), brought ~28% closer on compact phones (iPhone 13 mini)!
+    const isCompactPhone = Math.min(window.innerWidth, window.innerHeight) <= 500;
+    const baseHeight = isCompactPhone ? 49 : 62;
+    const height = baseHeight + this.camZoomExtra;
+    const backZ = height * 0.6176;
     const shakeX = this.camShake > 0.01 ? Math.sin(this.animTime * 46) * this.camShake : 0;
     const shakeZ = this.camShake > 0.01 ? Math.cos(this.animTime * 39) * this.camShake * 0.6 : 0;
 
