@@ -801,7 +801,7 @@ export class SoundEngine {
     const targetAccelEnv =
       isPitting || isTowed
         ? 0
-        : Math.min(1, throttle * (0.35 + accelNorm * 0.65) * (0.25 + this.smoothSpeedFrac * 0.75) + (boostActive ? 0.45 : 0));
+        : Math.min(1, throttle * (0.35 + accelNorm * 0.65) * (0.25 + this.smoothSpeedFrac * 0.75) + (boostActive ? 0.14 : 0));
     const accelRateSmooth = targetAccelEnv > this.smoothAccelEnv ? 6.0 : 4.2;
     this.smoothAccelEnv += (targetAccelEnv - this.smoothAccelEnv) * Math.min(1, dt * accelRateSmooth);
 
@@ -810,21 +810,21 @@ export class SoundEngine {
     const gProg = Math.max(0, Math.min(1, (speedFrac - gMin) / Math.max(0.10, gMax - gMin)));
 
     // Warm air-intake growl sweeps upward cleanly with throttle & RPM!
-    const intakeHz = 210 + gProg * 210 + this.smoothSpeedFrac * 240 + (boostActive ? 140 : 0);
+    const intakeHz = 210 + gProg * 210 + this.smoothSpeedFrac * 240 + (boostActive ? 75 : 0);
     this.gasIntakeFilter.frequency.setTargetAtTime(intakeHz, now, 0.07);
-    this.gasIntakeGain.gain.setTargetAtTime(this.smoothAccelEnv * 0.145, now, 0.07);
+    this.gasIntakeGain.gain.setTargetAtTime(this.smoothAccelEnv * 0.125, now, 0.07);
 
-    // Subtle crisp turbo/intake air rush on hard acceleration & boost
-    const turboHz = 950 + gProg * 520 + this.smoothSpeedFrac * 620 + (boostActive ? 450 : 0);
+    // Subtle warm turbo/intake air rush on hard acceleration & boost (gentle, never shrill!)
+    const turboHz = 820 + gProg * 360 + this.smoothSpeedFrac * 420 + (boostActive ? 190 : 0);
     this.gasTurboFilter.frequency.setTargetAtTime(turboHz, now, 0.08);
-    this.gasTurboGain.gain.setTargetAtTime(Math.max(0, this.smoothAccelEnv - 0.25) * 0.055 + (boostActive ? 0.042 : 0), now, 0.08);
+    this.gasTurboGain.gain.setTargetAtTime(Math.max(0, this.smoothAccelEnv - 0.30) * 0.028 + (boostActive ? 0.010 : 0), now, 0.08);
 
     // 3. VELVET AERO WIND & PASSING RIVAL WHOOSH
     const hasSlip = playerCar.inSlipstream || playerCar.slipstreamBoostTimer > 0;
     const airVol =
       isPitting || isTowed
         ? 0
-        : Math.max(0, (this.smoothSpeedFrac - 0.30) * 0.09) + (hasSlip ? 0.08 : 0) + (boostActive ? 0.065 : 0);
+        : Math.max(0, (this.smoothSpeedFrac - 0.30) * 0.08) + (hasSlip ? 0.055 : 0) + (boostActive ? 0.018 : 0);
     this.airGain.gain.setTargetAtTime(airVol, now, 0.12);
     this.airFilter.frequency.setTargetAtTime(360 + this.smoothSpeedFrac * 480 + (hasSlip ? 240 : 0), now, 0.12);
     this._updatePassingRivalWhoosh(playerCar, allCars, now);
@@ -1138,35 +1138,35 @@ export class SoundEngine {
     const isLaunch = kind === 'launch';
     const c = AMBIENT_CHORDS[this.chordIndex] || AMBIENT_CHORDS[0];
 
-    // Crisp intake/turbo whoosh surge (realistic acceleration rush!)
+    // Subtle warm intake whoosh surge (quiet & refined, never overpowering!)
     if (this.pinkNoiseBuffer) {
       const src = this.ctx.createBufferSource();
       src.buffer = this.pinkNoiseBuffer;
       const flt = this.ctx.createBiquadFilter();
       flt.type = 'bandpass';
-      flt.frequency.setValueAtTime(340, now);
-      flt.frequency.exponentialRampToValueAtTime(isUltra ? 1550 : isSuper ? 1280 : 950, now + 0.32);
-      flt.Q.value = 1.2;
+      flt.frequency.setValueAtTime(280, now);
+      flt.frequency.exponentialRampToValueAtTime(isUltra ? 1020 : isSuper ? 860 : 680, now + 0.30);
+      flt.Q.value = 1.0;
       const ng = this.ctx.createGain();
       ng.gain.setValueAtTime(0.001, now);
-      ng.gain.linearRampToValueAtTime(isUltra ? 0.17 : isSuper ? 0.13 : 0.095, now + 0.05);
-      ng.gain.exponentialRampToValueAtTime(0.001, now + (isUltra ? 0.58 : 0.44));
+      ng.gain.linearRampToValueAtTime(isUltra ? 0.058 : isSuper ? 0.044 : 0.032, now + 0.07);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + (isUltra ? 0.50 : 0.38));
       src.connect(flt);
       flt.connect(ng);
       ng.connect(this.dryBus);
       ng.connect(this.reverbSend);
       src.start(now);
-      src.stop(now + 0.62);
+      src.stop(now + 0.54);
     }
 
-    // Tasteful airy piano/harmonic accent matching the ambient score
+    // Soft airy piano accent matching the relaxing ambient score
     const notes = isUltra
       ? [c.mid * 2, c.top * 2, c.mid * 4]
       : isSuper || isLaunch
       ? [c.mid * 2, c.top * 2]
       : [c.top * 2];
     notes.forEach((f, idx) => {
-      this._triggerRelaxedPianoNote(now + idx * 0.045, f, (isUltra ? 0.085 : 0.065) / (idx * 0.4 + 1));
+      this._triggerRelaxedPianoNote(now + idx * 0.045, f, (isUltra ? 0.050 : 0.038) / (idx * 0.45 + 1));
     });
   }
 
