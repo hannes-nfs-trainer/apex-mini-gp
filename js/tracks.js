@@ -504,7 +504,82 @@ function makeStraightPitPoints(straightZ, halfWidth, spanX = 152, centerX = 0) {
 // 16 WORLD-FAMOUS FORMULA 1, EIFEL & MULTI-ROUTE CIRCUITS
 // ============================================================================
 export const TRACK_DEFS = [
-  // 1. SPA-FRANCORCHAMPS (Belgien – 19 Kurven, Original 102m Ardennen-Höhenprofil!)
+  // 1. STILFSER JOCH / STELVIO PASS (Italien – legendäre Alpen-Bergstrecke mit gestapelten Serpentinen!)
+  {
+    id: 'stelvio',
+    flag: '🇮🇹',
+    country: 'Italien',
+    name: 'Stilfser Joch (Alpenpass)',
+    shortName: 'STELVIO',
+    tag: 'Bergauf & Bergab · Gestapelte Serpentinen · Autos unter dir',
+    elevBadge: '🏔️ ↕ 440m',
+    accentColor: '#38bdf8',
+    theme: 'classic',
+    isMountainPass: true,
+    sampleCount: 820,
+    halfWidth: 7.4,
+    curbWidth: 1.2,
+    runoffWidth: 7.2,
+    wallOffset: 13.8,
+    offroadSurface: 'grass',
+    offroadDrag: 0.54,
+    offroadGrip: 0.52,
+    startPoint: [0, 118],
+    controlPoints: [
+      // Tal-Gerade & F1-Boxengasse (y = 0m)
+      [-136, 118, 0],
+      [-48, 118, 0],
+      [48, 118, 0],
+      [134, 118, 0],
+      // Steile Ost-Bergauffahrt (+0m -> +36m!)
+      [196, 110, 4],
+      [234, 70, 15],
+      [214, 28, 27],
+      [154, 22, 35],
+      // GIPFEL-GRAT (Terrasse 1, +39m..+44m: Blick frei hinab auf Serpentinen 2 & 3 direkt unter dir!)
+      [82, 22, 40],
+      [8, 22, 44],
+      [-68, 22, 42],
+      [-128, 20, 38],
+      // West-Gipfel-Kehre (Haarnadel hinab auf Terrasse 2)
+      [-168, -2, 33],
+      [-128, -26, 28],
+      // MITTEL-SERPENTINE (Terrasse 2, +28m -> +17m: Blick auf untere Serpentine unter dir!)
+      [-58, -26, 25],
+      [18, -26, 22],
+      [92, -26, 19],
+      [142, -28, 16],
+      // Ost-Mittel-Kehre (Haarnadel hinab auf Terrasse 3)
+      [182, -50, 13],
+      [142, -74, 10],
+      // UNTERE TAL-SERPENTINE (Terrasse 3, +10m -> +4m vor Schneegipfel-Kulisse!)
+      [72, -74, 9],
+      [-8, -74, 7],
+      [-92, -74, 5],
+      [-164, -70, 4],
+      // Weite West-Talfahrt zurück ins Tal (y = 4m -> 0m)
+      [-236, -34, 2.5],
+      [-242, 44, 1.0],
+      [-208, 106, 0.2]
+    ],
+    pitControlPoints: makeStraightPitPoints(118, 7.4, 118, 0),
+    pitHalfWidth: 3.3,
+    pitApronWidth: 5.8,
+    env: {
+      skyColor: 0x6caee6,
+      fogColor: 0x9ec8ed,
+      groundColor: 0x458b3d,
+      asphaltColor: '#373d47',
+      curbA: '#ef4444',
+      curbB: '#f8fafc',
+      runoffColor: 0x4b5563,
+      gravelColor: 0x9ca3af,
+      wallColorA: 0xe2e8f0,
+      wallColorB: 0xef4444
+    }
+  },
+
+  // 2. SPA-FRANCORCHAMPS (Belgien – 19 Kurven, Original 102m Ardennen-Höhenprofil!)
   {
     id: 'spa',
     flag: '🇧🇪',

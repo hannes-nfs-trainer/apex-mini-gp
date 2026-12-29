@@ -66,6 +66,9 @@ export class GameRenderer {
     this.camZoomExtra = 0;
     this.camFovExtra = 0;
     this.camShake = 0;
+    this.camSwingYaw = 0;
+    this.camAngleShift = 0;
+    this.camVistaZ = 0;
     this.pitArrowMaterials = [];
     this.roadAsphaltMats = [];
     this._baseEnvColors = null;
@@ -446,8 +449,9 @@ export class GameRenderer {
       garage: 0x475569,
       dune: 0xb87a3d
     };
-    const skirtMat = new THREE.MeshLambertMaterial({ color: skirtColorMap[track.theme] || 0x5c6858, side: THREE.DoubleSide });
-    const skirtDepth = track.theme === 'garage' ? 28 : 16;
+    const skirtColor = track.isMountainPass ? 0x64748b : (skirtColorMap[track.theme] || 0x5c6858);
+    const skirtMat = new THREE.MeshLambertMaterial({ color: skirtColor, side: THREE.DoubleSide });
+    const skirtDepth = track.theme === 'garage' ? 28 : track.isMountainPass ? 26 : 16;
     const outerSpan = track.halfWidth + track.curbWidth + (isStreet ? 1.4 : 2.2);
     const skirtL = createEmbankmentGeometry(track, track.samples, -outerSpan, skirtDepth, true);
     const skirtR = createEmbankmentGeometry(track, track.samples, outerSpan, skirtDepth, true);
@@ -2737,6 +2741,9 @@ export class GameRenderer {
     this.camZoomExtra = 0;
     this.camFovExtra = 0;
     this.camShake = 0;
+    this.camSwingYaw = 0;
+    this.camAngleShift = 0;
+    this.camVistaZ = 0;
     this._applyCameraTransform();
   }
 
@@ -3316,8 +3323,12 @@ export class GameRenderer {
       // Smooth continuous pit-lane camera zoom (glides gracefully into your team box & gently back out on exit!)
       const speedRatio = Math.min(1, Math.abs(playerCar.speed) / PHYSICS.maxSpeed);
       const inPit = playerCar.pitState !== 'none';
+      const isMountain = !!(track && track.isMountainPass);
+      const altNorm = Math.max(0, Math.min(1, (playerRenderY - 12) / 30));
+      const summitVistaZoom = isMountain && !inPit ? altNorm * (isCompactPhone ? 6.5 : 8.5) : 0;
+
       const pitCloseTarget = isCompactPhone ? -12 : -18;
-      let targetZoom = speedRatio * (isCompactPhone ? 7.5 : 10.0);
+      let targetZoom = speedRatio * (isCompactPhone ? 7.5 : 10.0) + summitVistaZoom;
       if (playerCar.pitState === 'servicing') {
         targetZoom = pitCloseTarget;
       } else if (playerCar.pitState === 'entering') {
@@ -3332,8 +3343,35 @@ export class GameRenderer {
         const sExit = exitProg * exitProg * (3 - 2 * exitProg);
         targetZoom = pitCloseTarget * (1 - sExit) + (speedRatio * (isCompactPhone ? 7.5 : 10.0)) * sExit;
       }
-      const zoomRate = inPit ? 2.6 : 3.6;
+      const zoomRate = inPit ? 2.6 : 3.2;
       this.camZoomExtra += (targetZoom - this.camZoomExtra) * (1 - Math.exp(-zoomRate * dt));
+
+      // Smooth Dynamic Gimbal Camera Swing (horizontal arc swing + uphill/downhill elevation angle tilt!)
+      let targetSwingYaw = 0;
+      let targetAngleShift = 0;
+      let targetVistaZ = 0;
+      if (!inPit) {
+        const absSpd = Math.abs(playerCar.speed);
+        const moveFactor = Math.min(1, absSpd / 20);
+        const vxNorm = playerCar.vx / Math.max(14, absSpd);
+        const maxYaw = isMountain ? 0.25 : 0.13; // ±14.3° silky mountain swing, ±7.5° subtle flow on flat tracks
+        targetSwingYaw = Math.max(-maxYaw, Math.min(maxYaw, (-vxNorm * 0.85 - (playerCar.steerAngle || 0) * 0.35) * maxYaw * moveFactor));
+
+        const sSample = track && track.samples && track.samples[playerCar.trackIndex];
+        const slope = sSample ? (sSample.slope || 0) : 0;
+        const fwdX = Math.sin(playerCar.heading);
+        const fwdZ = Math.cos(playerCar.heading);
+        const slopeAlong = sSample ? slope * (fwdX * sSample.tx + fwdZ * sSample.tz) : 0;
+        // Climbing uphill -> slightly lower heroic pitch; descending / high summit -> steeper panoramic vista over cars below!
+        const slopeShift = Math.max(-0.11, Math.min(0.12, slopeAlong * 0.85));
+        targetAngleShift = slopeShift - (isMountain ? altNorm * 0.055 : 0);
+        targetVistaZ = isMountain ? -altNorm * 8.5 : 0;
+      }
+      const swingAlpha = 1 - Math.exp(-1.75 * dt);
+      const tiltAlpha = 1 - Math.exp(-1.95 * dt);
+      this.camSwingYaw += (targetSwingYaw - this.camSwingYaw) * swingAlpha;
+      this.camAngleShift += (targetAngleShift - this.camAngleShift) * tiltAlpha;
+      this.camVistaZ += (targetVistaZ - this.camVistaZ) * tiltAlpha;
 
       // Gently reduce look-ahead in pit lane so camera centers peacefully on car & pit crew
       if (inPit) {
@@ -3427,20 +3465,25 @@ export class GameRenderer {
   }
 
   _applyCameraTransform() {
-    // Keep exact 58.3° overview angle (backZ / height = 0.6176), brought ~28% closer on compact phones (iPhone 13 mini)!
+    // Dynamic smoothly-swinging Gimbal Camera (~58° base angle, closer on compact phones, swings cleanly through turns & elevation!)
     const isCompactPhone = Math.min(window.innerWidth, window.innerHeight) <= 500;
     const baseHeight = isCompactPhone ? 49 : 62;
     const height = baseHeight + this.camZoomExtra;
-    const backZ = height * 0.6176;
+    const angleRatio = Math.max(0.48, Math.min(0.76, 0.6176 + (this.camAngleShift || 0)));
+    const horizDist = height * angleRatio;
+    const swing = this.camSwingYaw || 0;
+    const offX = Math.sin(swing) * horizDist;
+    const offZ = Math.cos(swing) * horizDist;
     const shakeX = this.camShake > 0.01 ? Math.sin(this.animTime * 46) * this.camShake : 0;
     const shakeZ = this.camShake > 0.01 ? Math.cos(this.animTime * 39) * this.camShake * 0.6 : 0;
+    const vistaZ = this.camVistaZ || 0;
 
     this.camera.position.set(
-      this.camTarget.x + shakeX,
+      this.camTarget.x + offX + shakeX,
       this.camTarget.y + height,
-      this.camTarget.z + backZ + shakeZ
+      this.camTarget.z + offZ + shakeZ
     );
-    this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z);
+    this.camera.lookAt(this.camTarget.x, this.camTarget.y, this.camTarget.z + vistaZ);
   }
 
   renderMenuBackdrop(track, dt) {
