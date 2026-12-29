@@ -513,13 +513,20 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const targetDrift = car.isDrifting ? Math.min(1, (fwdSpeed / PHYSICS.maxSpeed) * 1.22) : 0;
   car.driftIntensity += (targetDrift - car.driftIntensity) * Math.min(1, dt * (car.isDrifting ? 6.5 : 8.2));
 
-  // Acceleration / Carbon-Ceramic Braking / Smooth Momentum Coasting + 3D Slope Gravity!
+  // Acceleration / Carbon-Ceramic Braking / Smooth Momentum Coasting + Proportional 3D Slope Top-Speed & Gravity!
   const prevFwdSpeed = fwdSpeed;
   const slopeAlongCar = (q.sample.slope || 0) * (fwdX * q.sample.tx + fwdZ * q.sample.tz);
   if (Math.abs(slopeAlongCar) > 0.005 && !car.inLimpMode) {
     fwdSpeed -= slopeAlongCar * PHYSICS.slopeGravityAccel * dt;
-    if (slopeAlongCar < -0.02) {
-      topSpeed *= 1 + Math.min(0.08, Math.abs(slopeAlongCar) * 0.45);
+    if (slopeAlongCar > 0.005) {
+      // Climbing uphill -> proportionally lower top speed (up to -24% on steep alpine ramps!)
+      const uphillLoss = Math.min(0.24, slopeAlongCar * 0.92);
+      topSpeed *= 1 - uphillLoss;
+    } else if (slopeAlongCar < -0.005) {
+      // Descending downhill -> proportionally higher top speed (up to +15%) & extra gravity pull!
+      const downhillGain = Math.min(0.15, Math.abs(slopeAlongCar) * 0.68);
+      topSpeed *= 1 + downhillGain;
+      boostAccelMul *= 1 + Math.min(0.18, Math.abs(slopeAlongCar) * 0.80);
     }
   }
 
@@ -753,9 +760,15 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     car.tireHealth = Math.max(0, car.tireHealth - tireDrain * dt);
     car.tireDrainNorm = Math.min(1, tireDrain / 3.4);
 
-    // Fuel consumption rises non-linearly with speed & throttle (lift-and-coast saves real fuel!)
+    // Fuel consumption rises non-linearly with speed, throttle AND proportionally with uphill slope!
+    // Climbing burns noticeably more fuel (+up to 95% on steep ramps); descending saves fuel (-up to 45%)!
+    const slopeFuelMul =
+      slopeAlongCar > 0
+        ? 1 + Math.min(0.95, slopeAlongCar * 3.6)
+        : Math.max(0.55, 1 - Math.abs(slopeAlongCar) * 1.85);
     const fuelSpeedCurve = 0.22 + 0.78 * Math.pow(speedFrac, 1.65);
-    let fuelDrain = (PHYSICS.fuelBurnIdle + PHYSICS.fuelBurnSpeedMax * throttle * fuelSpeedCurve) * lapLengthNorm;
+    let fuelDrain =
+      (PHYSICS.fuelBurnIdle + PHYSICS.fuelBurnSpeedMax * throttle * fuelSpeedCurve * slopeFuelMul) * lapLengthNorm;
     if (upg) fuelDrain *= upg.fuelBurnMul;
     car.fuel = Math.max(0, car.fuel - fuelDrain * dt);
     car.fuelDrainNorm = Math.min(1, fuelDrain / 2.2);
