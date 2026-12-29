@@ -63,6 +63,8 @@ export function createCarState(driver, gridSlot, gridIndex, track = null) {
 
     // Surface, Boost, DRS, Launch Control, Damage & Juice events
     surface: 'asphalt',
+    wasOffroad: false,
+    offroadRejoinTimer: 0,
     activeBranchId: null,
     activeBranchLabel: null,
     wallImpact: 0,
@@ -452,8 +454,19 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     }
   }
 
+  // Track smooth asphalt-rejoin pickup when returning from grass/gravel/sand onto the track!
+  if (car.isPlayer && car.wasOffroad && !isOffroad) {
+    car.offroadRejoinTimer = 0.62;
+  }
+  if ((car.offroadRejoinTimer || 0) > 0) {
+    car.offroadRejoinTimer = isOffroad ? 0 : Math.max(0, car.offroadRejoinTimer - dt);
+  }
+  car.wasOffroad = isOffroad;
+
+  const asphaltTopSpeed = topSpeed;
   if (isOffroad) {
-    topSpeed *= track.offroadDrag;
+    const effOffroadDrag = car.isPlayer ? Math.max(track.offroadDrag || 0.56, 0.62) : track.offroadDrag;
+    topSpeed *= effOffroadDrag;
   }
 
   const wantReverse = Boolean(controls.reverse);
@@ -465,8 +478,12 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   if (rawBrake > 0.1 || wantReverse) {
     car.smoothThrottle = 0;
   } else {
-    const thrRate = rawThrottle > car.smoothThrottle ? 11.5 : 15.0;
+    // Crisp, immediate throttle response (zero lag when rejoining track or coming off grass/brakes!)
+    const thrRate = rawThrottle > car.smoothThrottle ? (car.isPlayer ? 22.0 : 14.0) : 16.0;
     car.smoothThrottle += (rawThrottle - car.smoothThrottle) * Math.min(1, dt * thrRate);
+    if (car.isPlayer && (car.offroadRejoinTimer || 0) > 0.50 && rawThrottle > 0.2) {
+      car.smoothThrottle = Math.max(car.smoothThrottle, rawThrottle);
+    }
   }
 
   const brkRate = rawBrake > car.smoothBrake ? 15.0 : 18.0;
@@ -629,7 +646,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     }
   }
 
-  if (throttle > 0.01) {
+  if (throttle > 0.01 && !(isOffroad && fwdSpeed >= topSpeed)) {
     // Kamm's Circle (Traction Circle) in deep 4-wheel slide:
     // While all 4 tires are sliding sideways (frontSlideAmount > 0), lateral grip uses part of tire traction,
     // keeping drift speed controlled (~180-195 km/h) -> straightening up unlocks 100% + Exit-Hook full-gas punch!
@@ -637,10 +654,19 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       car.isPlayer && !isStraightening && (car.frontSlideAmount || 0) > 0.05
         ? 1 - 0.44 * (car.frontSlideAmount || 0) * Math.min(1, absSlip / 0.34)
         : 1.0;
-    const accelPower = (car.inLimpMode ? PHYSICS.accel * 0.48 : PHYSICS.accel) * boostAccelMul * fsDriveScale;
-    const speedRatio = Math.max(0, fwdSpeed / topSpeed);
-    const torque = Math.max(0.24, 1 - speedRatio * 0.66);
+    // Instant crisp pickup when rejoining asphalt from offroad (no sluggish bog, no need to re-press gas!)
+    const rejoinBoost =
+      car.isPlayer && !isOffroad && (car.offroadRejoinTimer || 0) > 0
+        ? 1 + 0.24 * Math.min(1, car.offroadRejoinTimer / 0.45)
+        : 1.0;
+    const revRecoverBoost = fwdSpeed < 0 ? 1.45 : 1.0;
+    const accelPower = (car.inLimpMode ? PHYSICS.accel * 0.48 : PHYSICS.accel) * boostAccelMul * fsDriveScale * rejoinBoost * revRecoverBoost;
+    // Keep crisp engine torque offroad (base ratio on road topSpeed so grass/gravel never kills throttle response!)
+    const torqueRefTop = car.isPlayer && isOffroad ? Math.max(topSpeed, asphaltTopSpeed) : topSpeed;
+    const speedRatio = Math.max(0, fwdSpeed / torqueRefTop);
+    const torque = Math.max(0.28, 1 - speedRatio * 0.64);
     fwdSpeed += accelPower * throttle * torque * dt;
+    if (isOffroad && fwdSpeed > topSpeed) fwdSpeed = topSpeed;
   }
 
   if (wantReverse) {
@@ -692,7 +718,8 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   }
 
   if (fwdSpeed > topSpeed) {
-    const dragRate = isOffroad ? 26 : 11.5;
+    // Smooth progressive offroad throttling (slows you cleanly to the offroad speed cap without feeling dead!)
+    const dragRate = isOffroad ? (car.isPlayer ? 16.5 : 22) : 11.5;
     fwdSpeed = Math.max(topSpeed, fwdSpeed - dragRate * dt);
   }
 
@@ -812,7 +839,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       grip *= 0.78 + 0.22 * ((car.tireHealth - 25) / 75);
     }
   }
-  if (isOffroad) grip *= track.offroadGrip;
+  if (isOffroad) grip *= car.isPlayer ? Math.max(track.offroadGrip, 0.64) : track.offroadGrip;
   if (isCurb) grip *= wetness > 0.25 ? 0.84 : 0.93;
 
   // Player Two-Stage Drift Lateral Grip + Full-Throttle Straighten-Up Exit Hook!
@@ -890,7 +917,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   car.driftSlipAngle = newFwd > 3.5 ? Math.atan2(newLat, newFwd) : 0;
 
   const slipRatio = Math.min(1, Math.max(Math.abs(newLat) / 13.5, car.driftIntensity * 0.85, fs * 0.72));
-  if (slipRatio > 0.24 && newFwd > 10 && !driftRequested && !straighteningExit) {
+  if (slipRatio > 0.24 && newFwd > 10 && !driftRequested && !straighteningExit && !(isOffroad && car.isPlayer && throttle > 0.2)) {
     newFwd -= slipRatio * 2.1 * dt;
   }
 
@@ -913,7 +940,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   car.z += car.vz * dt;
 
   // Solid obstacle collisions (pit wall, bollards, start towers, tire stacks, tunnel ribs, garages & scenery)
-  resolveObstacleCollisions(car, track, nFwdX, nFwdZ);
+  resolveObstacleCollisions(car, track, nFwdX, nFwdZ, !wantReverse && rawThrottle > 0.15);
 
   // Continuous 3D guardrail barrier containment (ALWAYS enforced even after hitting a trackside bollard!)
   const postQ = queryTrackSurface(track, car.x, car.z, car.trackIndex);
@@ -929,36 +956,121 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       const closedNorthLim = (s0.wallOffNeg ?? track.wallOffset) - 1.48;
       const pen = -postQ.lateral - closedNorthLim;
       if (pen > 0) {
-        car.x += s0.nx * pen;
-        car.z += s0.nz * pen;
+        car.x += s0.nx * (pen + 0.06);
+        car.z += s0.nz * (pen + 0.06);
         const vn = car.vx * s0.nx + car.vz * s0.nz;
         if (vn < 0) {
+          const pushOut = Math.min(4.0, 1.2 + Math.abs(vn) * 0.18);
           car.vx -= vn * s0.nx;
           car.vz -= vn * s0.nz;
-          car.vx *= 0.96;
-          car.vz *= 0.96;
-          car.speed = car.vx * nFwdX + car.vz * nFwdZ;
+          car.vx += s0.nx * pushOut;
+          car.vz += s0.nz * pushOut;
+          car.vx *= 0.97;
+          car.vz *= 0.97;
         }
+        // Gently straighten nose along finish straight when grazing the closed pit mouth
+        const guideH = Math.atan2(s0.tx + s0.nx * 0.12, s0.tz + s0.nz * 0.12);
+        const hErr = wrapAngle(guideH - car.heading);
+        if (Math.sin(car.heading) * s0.nx + Math.cos(car.heading) * s0.nz < 0.12 && !wantReverse) {
+          car.heading = wrapAngle(car.heading + hErr * Math.min(0.38, dt * 8.0 + 0.10));
+          if (car.yawRate * hErr < 0) car.yawRate *= 0.25;
+        }
+        const uFwdX = Math.sin(car.heading);
+        const uFwdZ = Math.cos(car.heading);
+        car.speed = car.vx * uFwdX + car.vz * uFwdZ;
       }
     }
   }
 
   if (postQ.wallHit) {
-    // Exact zero-overshoot flush containment along the continuous barrier wall
-    car.x += postQ.wallNx * postQ.wallPenetration;
-    car.z += postQ.wallNz * postQ.wallPenetration;
+    const wNx = postQ.wallNx;
+    const wNz = postQ.wallNz;
 
-    const vn = car.vx * postQ.wallNx + car.vz * postQ.wallNz;
-    if (vn < 0) {
-      const impactStrength = Math.min(1, Math.abs(vn) / 28);
-      if (impactStrength > 0.16) car.wallImpact = Math.max(car.wallImpact, impactStrength);
-      // Zero-bounce clean motorsport guardrail slide (eliminates all hopping & snagging!)
-      car.vx -= vn * postQ.wallNx;
-      car.vz -= vn * postQ.wallNz;
-      const wallScrub = (track.theme === 'harbor' || track.theme === 'night' || track.theme === 'garage') ? 0.92 : 0.95;
-      car.vx *= wallScrub;
-      car.vz *= wallScrub;
-      car.speed = car.vx * nFwdX + car.vz * nFwdZ;
+    if (car.isPlayer && !wantReverse && car.speed >= -1.5) {
+      // Anti-Stick Guardrail Containment + Gentle Auto-Straighten along track direction!
+      // Pushes the car cleanly off the barrier & aligns the nose smoothly (~7.5° back toward track) so you NEVER get wedged!
+      car.x += wNx * (postQ.wallPenetration + 0.07);
+      car.z += wNz * (postQ.wallPenetration + 0.07);
+
+      // Compute exact wall-parallel tangent pointing forward down the circuit
+      let wTx = -wNz;
+      let wTz = wNx;
+      const samp = postQ.sample;
+      if (samp && (wTx * samp.tx + wTz * samp.tz < 0)) {
+        wTx = -wTx;
+        wTz = -wTz;
+      }
+
+      const cFwdX = Math.sin(car.heading);
+      const cFwdZ = Math.cos(car.heading);
+      const noseDotWallN = cFwdX * wNx + cFwdZ * wNz;     // < 0 means nose points INTO wall
+      const noseDotForward = cFwdX * wTx + cFwdZ * wTz;   // > -0.35 means not intentionally driving backwards
+
+      const vn = car.vx * wNx + car.vz * wNz;
+      const vt = car.vx * wTx + car.vz * wTz;
+      const speedBefore = Math.hypot(car.vx, car.vz);
+
+      if (vn < 0) {
+        const impactStrength = Math.min(1, Math.abs(vn) / 28);
+        if (impactStrength > 0.16) car.wallImpact = Math.max(car.wallImpact, impactStrength);
+
+        // Gentle non-bouncy separation cushion away from the barrier
+        const pushOut = Math.min(5.2, 1.5 + Math.abs(vn) * 0.20);
+        // Proportional impact scrub (ONLY on real angled impact, zero 60Hz sticky friction when gliding parallel!)
+        const impactAngleFrac = Math.min(1, Math.abs(vn) / Math.max(8, speedBefore));
+        const streetExtra = (track.theme === 'harbor' || track.theme === 'night' || track.theme === 'garage') ? 0.04 : 0;
+        const retained = 1 - Math.min(0.28, impactAngleFrac * (0.26 + streetExtra));
+
+        let newVt = vt;
+        if (noseDotForward > -0.35) {
+          // Redirect deflected momentum smoothly forward along the barrier instead of stalling dead!
+          const minGlide = rawThrottle > 0.15 ? 9.5 : 0;
+          newVt = Math.max(vt * (1 - impactAngleFrac * 0.12), speedBefore * retained * 0.86, minGlide);
+        } else {
+          newVt = vt * 0.94;
+        }
+        car.vx = wTx * newVt + wNx * pushOut;
+        car.vz = wTz * newVt + wNz * pushOut;
+      } else if (rawThrottle > 0.15 && noseDotWallN < 0.08 && noseDotForward > -0.35) {
+        // Already pinned/scraping along the wall with gas held -> gently nudge off the guardrail
+        const minGlide = Math.max(vt, 9.0);
+        car.vx = wTx * minGlide + wNx * 1.4;
+        car.vz = wTz * minGlide + wNz * 1.4;
+      }
+
+      // Smoothly straighten the car's nose parallel to the track (~8° clear of the wall) whenever angled into the barrier!
+      if (noseDotWallN < 0.14 && noseDotForward > -0.40) {
+        const guideH = Math.atan2(wTx + wNx * 0.14, wTz + wNz * 0.14);
+        const hErr = wrapAngle(guideH - car.heading);
+        const impactDeflect = vn < -1.2 ? Math.min(0.45, 0.14 + Math.abs(vn) * 0.013) : 0;
+        const steadyAlign = Math.min(0.32, dt * (9.5 + (noseDotWallN < -0.35 ? 6.0 : 0)));
+        car.heading = wrapAngle(car.heading + hErr * Math.max(impactDeflect, steadyAlign));
+        if (car.yawRate * hErr < 0) {
+          car.yawRate *= 0.20;
+        }
+        car.driftVisualAngle *= 0.78;
+        car.frontSlideAmount = (car.frontSlideAmount || 0) * 0.72;
+      }
+
+      const uFwdX = Math.sin(car.heading);
+      const uFwdZ = Math.cos(car.heading);
+      car.speed = car.vx * uFwdX + car.vz * uFwdZ;
+    } else {
+      // AI cars & intentional player reversing: exact flush containment
+      car.x += wNx * postQ.wallPenetration;
+      car.z += wNz * postQ.wallPenetration;
+
+      const vn = car.vx * wNx + car.vz * wNz;
+      if (vn < 0) {
+        const impactStrength = Math.min(1, Math.abs(vn) / 28);
+        if (impactStrength > 0.16) car.wallImpact = Math.max(car.wallImpact, impactStrength);
+        car.vx -= vn * wNx;
+        car.vz -= vn * wNz;
+        const wallScrub = (track.theme === 'harbor' || track.theme === 'night' || track.theme === 'garage') ? 0.92 : 0.95;
+        car.vx *= wallScrub;
+        car.vz *= wallScrub;
+        car.speed = car.vx * nFwdX + car.vz * nFwdZ;
+      }
     }
   }
 
@@ -1644,7 +1756,7 @@ function updateLapProgress(car, track, sample, raceTime, totalLaps, isTowed = fa
  * Exact solid circle-vs-circle and circle-vs-OBB collisions against every physical obstacle
  * (pit wall, bollards, start towers, tire stacks, concrete barriers, garages, trees, buildings, rocks)
  */
-function resolveObstacleCollisions(car, track, fwdX, fwdZ) {
+function resolveObstacleCollisions(car, track, fwdX, fwdZ, guideForward = false) {
   const carR = PHYSICS.carRadius;
   let anyHit = false;
 
@@ -1724,8 +1836,9 @@ function resolveObstacleCollisions(car, track, fwdX, fwdZ) {
         if (pen > 0) {
           anyHit = true;
           passHit = true;
-          car.x += nx * (pen + 0.015);
-          car.z += nz * (pen + 0.015);
+          const extraClear = car.isPlayer && guideForward ? 0.05 : 0.015;
+          car.x += nx * (pen + extraClear);
+          car.z += nz * (pen + extraClear);
 
           const vn = car.vx * nx + car.vz * nz;
           if (vn < 0) {
@@ -1734,14 +1847,46 @@ function resolveObstacleCollisions(car, track, fwdX, fwdZ) {
               car.wallImpact = Math.max(car.wallImpact, impact);
             }
 
-            const bounce = ob.kind === 'tire' ? 0.10 : 0.06;
-            car.vx -= (1 + bounce) * vn * nx;
-            car.vz -= (1 + bounce) * vn * nz;
+            if (car.isPlayer && guideForward && car.speed >= -1.5) {
+              // Clean glance-off & gentle anti-stick deflection so player never gets wedged on pit walls / tire stacks!
+              const cFwdX = Math.sin(car.heading);
+              const cFwdZ = Math.cos(car.heading);
+              let oTx = -nz;
+              let oTz = nx;
+              const samp = track.samples[car.trackIndex];
+              const refX = samp ? samp.tx : cFwdX;
+              const refZ = samp ? samp.tz : cFwdZ;
+              if (oTx * refX + oTz * refZ < 0) {
+                oTx = -oTx;
+                oTz = -oTz;
+              }
+              const speedBefore = Math.hypot(car.vx, car.vz);
+              const pushOut = Math.min(4.2, 1.3 + Math.abs(vn) * 0.18);
+              const vt = car.vx * oTx + car.vz * oTz;
+              const scrub = ob.kind === 'tire' ? 0.90 : 0.88;
+              const newVt = Math.max(vt * scrub, speedBefore * scrub * 0.72, 6.5);
+              car.vx = oTx * newVt + nx * pushOut;
+              car.vz = oTz * newVt + nz * pushOut;
 
-            const scrub = ob.kind === 'tire' ? 0.88 : 0.84;
-            car.vx *= scrub;
-            car.vz *= scrub;
-            car.speed = car.vx * fwdX + car.vz * fwdZ;
+              const noseDotN = cFwdX * nx + cFwdZ * nz;
+              if (noseDotN < 0.05) {
+                const guideH = Math.atan2(oTx + nx * 0.18, oTz + nz * 0.18);
+                const hErr = wrapAngle(guideH - car.heading);
+                const deflect = Math.min(0.36, 0.12 + Math.abs(vn) * 0.010);
+                car.heading = wrapAngle(car.heading + hErr * deflect);
+                if (car.yawRate * hErr < 0) car.yawRate *= 0.25;
+              }
+              car.speed = car.vx * Math.sin(car.heading) + car.vz * Math.cos(car.heading);
+            } else {
+              const bounce = ob.kind === 'tire' ? 0.10 : 0.06;
+              car.vx -= (1 + bounce) * vn * nx;
+              car.vz -= (1 + bounce) * vn * nz;
+
+              const scrub = ob.kind === 'tire' ? 0.88 : 0.84;
+              car.vx *= scrub;
+              car.vz *= scrub;
+              car.speed = car.vx * fwdX + car.vz * fwdZ;
+            }
           }
         }
       }

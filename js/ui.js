@@ -702,18 +702,22 @@ export class UIController {
         case 'ArrowLeft':
         case 'KeyA':
           this.keyState.left = down;
+          if (e.code === 'ArrowLeft') e.preventDefault();
           break;
         case 'ArrowRight':
         case 'KeyD':
           this.keyState.right = down;
+          if (e.code === 'ArrowRight') e.preventDefault();
           break;
         case 'ArrowUp':
         case 'KeyW':
           this.keyState.gas = down;
+          if (e.code === 'ArrowUp') e.preventDefault();
           break;
         case 'ArrowDown':
         case 'KeyS':
           this.keyState.brake = down;
+          if (e.code === 'ArrowDown') e.preventDefault();
           break;
         case 'Space':
         case 'KeyE':
