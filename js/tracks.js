@@ -1,0 +1,2582 @@
+// Modular 3D spline track engine + 10 World-Famous Circuits with real 8-bay F1 pit lanes & elevation
+
+const SAMPLE_COUNT = 640;
+const PIT_SAMPLE_COUNT = 128;
+const BRANCH_SAMPLE_COUNT = 96;
+
+function sampleClosedSpline(points, count, minTurnRadius = 15) {
+  const n = points.length;
+  const raw = [];
+  const subPerSeg = 28;
+  const totalRaw = n * subPerSeg;
+
+  for (let i = 0; i < totalRaw; i++) {
+    const f = (i / totalRaw) * n;
+    const i1 = Math.floor(f) % n;
+    const u = f - Math.floor(f);
+    const p0 = points[(i1 - 1 + n) % n];
+    const p1 = points[i1];
+    const p2 = points[(i1 + 1) % n];
+    const p3 = points[(i1 + 2) % n];
+
+    const u2 = u * u;
+    const u3 = u2 * u;
+
+    const x =
+      0.5 *
+      (2 * p1[0] +
+        (-p0[0] + p2[0]) * u +
+        (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * u2 +
+        (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * u3);
+    const z =
+      0.5 *
+      (2 * p1[1] +
+        (-p0[1] + p2[1]) * u +
+        (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * u2 +
+        (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * u3);
+    const y0 = p0[2] || 0, y1 = p1[2] || 0, y2 = p2[2] || 0, y3 = p3[2] || 0;
+    const y =
+      0.5 *
+      (2 * y1 +
+        (-y0 + y2) * u +
+        (2 * y0 - 5 * y1 + 4 * y2 - y3) * u2 +
+        (-y0 + 3 * y1 - 3 * y2 + y3) * u3);
+    raw.push({ x, y, z, s: 0 });
+  }
+
+  let totalLen = 0;
+  for (let i = 1; i <= totalRaw; i++) {
+    const a = raw[i - 1];
+    const b = raw[i % totalRaw];
+    totalLen += Math.hypot(b.x - a.x, b.z - a.z);
+    if (i < totalRaw) b.s = totalLen;
+  }
+
+  const samples = [];
+  let rIdx = 0;
+  for (let i = 0; i < count; i++) {
+    const targetS = (i / count) * totalLen;
+    while (rIdx < totalRaw - 1 && raw[rIdx + 1].s < targetS) {
+      rIdx++;
+    }
+    const a = raw[rIdx];
+    const b = raw[(rIdx + 1) % totalRaw];
+    const segLen = (rIdx + 1 < totalRaw ? b.s : totalLen) - a.s;
+    const frac = segLen > 1e-6 ? (targetS - a.s) / segLen : 0;
+    samples.push({
+      x: a.x + (b.x - a.x) * frac,
+      y: a.y + (b.y - a.y) * frac,
+      z: a.z + (b.z - a.z) * frac,
+      s: targetS,
+      u: i / count,
+      tx: 1,
+      tz: 0,
+      nx: 0,
+      nz: 1,
+      slope: 0,
+      curvature: 0
+    });
+  }
+
+  // Smooth elevation slightly (2 circular passes) for silky hill crest transitions
+  for (let pass = 0; pass < 2; pass++) {
+    const ys = samples.map((s) => s.y);
+    for (let i = 0; i < count; i++) {
+      samples[i].y =
+        ys[(i - 2 + count) % count] * 0.15 +
+        ys[(i - 1 + count) % count] * 0.22 +
+        ys[i] * 0.26 +
+        ys[(i + 1) % count] * 0.22 +
+        ys[(i + 2) % count] * 0.15;
+    }
+  }
+
+  // Enforce smooth minimum turn radius so tight hairpins NEVER pinch curbs or fold inner barriers!
+  const maxAllowedK = 1 / Math.max(12, minTurnRadius);
+  for (let pass = 0; pass < 95; pass++) {
+    let anySharp = false;
+    const nxArr = new Float64Array(count);
+    const nzArr = new Float64Array(count);
+    for (let i = 0; i < count; i++) {
+      nxArr[i] = samples[i].x;
+      nzArr[i] = samples[i].z;
+    }
+    for (let i = 0; i < count; i++) {
+      const prev = samples[(i - 2 + count) % count];
+      const curr = samples[i];
+      const next = samples[(i + 2) % count];
+      const ax = curr.x - prev.x, az = curr.z - prev.z;
+      const bx = next.x - curr.x, bz = next.z - curr.z;
+      const la = Math.hypot(ax, az) || 1;
+      const lb = Math.hypot(bx, bz) || 1;
+      const cross = Math.abs(ax * bz - az * bx);
+      const chord = Math.hypot(next.x - prev.x, next.z - prev.z) || 1;
+      // Menger curvature of (prev, curr, next)
+      const kEst = (2 * cross) / (la * lb * chord);
+      if (kEst > maxAllowedK) {
+        anySharp = true;
+        const p1 = samples[(i - 1 + count) % count];
+        const n1 = samples[(i + 1) % count];
+        nxArr[i] = curr.x * 0.55 + (p1.x + n1.x) * 0.225;
+        nzArr[i] = curr.z * 0.55 + (p1.z + n1.z) * 0.225;
+      }
+    }
+    if (!anySharp) break;
+    for (let i = 0; i < count; i++) {
+      samples[i].x = nxArr[i];
+      samples[i].z = nzArr[i];
+    }
+  }
+
+  // Recompute arc-length s, unit tangents, normals, slopes & curvatures after fairing
+  let newLen = 0;
+  samples[0].s = 0;
+  for (let i = 1; i < count; i++) {
+    newLen += Math.hypot(samples[i].x - samples[i - 1].x, samples[i].z - samples[i - 1].z);
+    samples[i].s = newLen;
+  }
+  totalLen = newLen + Math.hypot(samples[0].x - samples[count - 1].x, samples[0].z - samples[count - 1].z);
+  for (let i = 0; i < count; i++) {
+    samples[i].u = samples[i].s / totalLen;
+  }
+
+  for (let i = 0; i < count; i++) {
+    const prev = samples[(i - 1 + count) % count];
+    const next = samples[(i + 1) % count];
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    samples[i].tx = dx / len;
+    samples[i].tz = dz / len;
+    samples[i].nx = -samples[i].tz;
+    samples[i].nz = samples[i].tx;
+    samples[i].slope = (next.y - prev.y) / len;
+  }
+
+  const ds = totalLen / count;
+  for (let i = 0; i < count; i++) {
+    const prev = samples[(i - 3 + count) % count];
+    const next = samples[(i + 3) % count];
+    const dtx = next.tx - prev.tx;
+    const dtz = next.tz - prev.tz;
+    samples[i].curvature = (dtx * samples[i].nx + dtz * samples[i].nz) / (6 * ds);
+  }
+
+  // Smooth curvature & compute folding-free curvature profile for clean ribbons/barriers
+  smoothCurvatureArray(samples, true, 6);
+
+  return { samples, totalLength: totalLen };
+}
+
+function smoothCurvatureArray(samples, closed, passes = 6) {
+  const n = samples.length;
+  let bufA = new Float64Array(n);
+  let bufB = new Float64Array(n);
+  for (let i = 0; i < n; i++) bufA[i] = samples[i].curvature || 0;
+  for (let p = 0; p < passes; p++) {
+    for (let i = 0; i < n; i++) {
+      const iM1 = closed ? (i - 1 + n) % n : Math.max(0, i - 1);
+      const iP1 = closed ? (i + 1) % n : Math.min(n - 1, i + 1);
+      bufB[i] = bufA[iM1] * 0.25 + bufA[i] * 0.5 + bufA[iP1] * 0.25;
+    }
+    const tmp = bufA; bufA = bufB; bufB = tmp;
+  }
+  for (let i = 0; i < n; i++) samples[i].smoothCurvature = bufA[i];
+}
+
+/**
+ * Computes smooth, self-intersection-free barrier offsets on both sides (+n and -n)
+ * so tight hairpins & steep curves NEVER fold, pinch, or clip onto the road!
+ * Used identically by both physics (queryTrackSurface) and 3D barrier renderer (1:1 alignment).
+ */
+function attachBarrierOffsets(samples, closed, targetWallOffset, minWallOffset) {
+  const n = samples.length;
+  for (const side of [-1, 1]) {
+    let raw = new Float64Array(n);
+    let tmp = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const s = samples[i];
+      const kRaw = s.curvature || 0;
+      const kSm = s.smoothCurvature || 0;
+      // Take the tighter of raw & smoothed curvature on the INSIDE of corners
+      const kEff = side * kRaw > side * kSm ? kRaw : kSm;
+      let off = targetWallOffset;
+      if (kEff * side > 0.002) {
+        const safeInner = 0.62 / Math.abs(kEff);
+        off = Math.min(off, safeInner);
+      }
+      // Prevent barrier from ever crossing a non-adjacent parallel leg of a tight hairpin!
+      if (closed && off > minWallOffset) {
+        const maxProbe = off + minWallOffset + 2.0;
+        const maxProbe2 = maxProbe * maxProbe;
+        for (let j = 0; j < n; j += 2) {
+          const dj = Math.min(Math.abs(j - i), n - Math.abs(j - i));
+          if (dj < 22) continue;
+          const dx = samples[j].x - s.x;
+          const dz = samples[j].z - s.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 >= maxProbe2) continue;
+          // Only clamp if sample j lies on THIS side of sample i!
+          const latToJ = (dx * s.nx + dz * s.nz) * side;
+          if (latToJ > 0) {
+            const safeMid = Math.sqrt(d2) * 0.5 - 1.4;
+            if (safeMid < off) off = safeMid;
+          }
+        }
+      }
+      raw[i] = Math.max(minWallOffset, off);
+    }
+    // 10 circular/clamped smoothing passes give fluid F1 barrier arcs around hairpins!
+    for (let p = 0; p < 10; p++) {
+      for (let i = 0; i < n; i++) {
+        const iM1 = closed ? (i - 1 + n) % n : Math.max(0, i - 1);
+        const iP1 = closed ? (i + 1) % n : Math.min(n - 1, i + 1);
+        tmp[i] = raw[iM1] * 0.25 + raw[i] * 0.5 + raw[iP1] * 0.25;
+      }
+      const swap = raw; raw = tmp; tmp = swap;
+    }
+    for (let i = 0; i < n; i++) {
+      if (side > 0) samples[i].wallOffPos = raw[i];
+      else samples[i].wallOffNeg = raw[i];
+    }
+  }
+}
+
+function sampleOpenSpline(points, count) {
+  const n = points.length;
+  const raw = [];
+  const sub = 20;
+  for (let seg = 0; seg < n - 1; seg++) {
+    const p0 = points[Math.max(0, seg - 1)];
+    const p1 = points[seg];
+    const p2 = points[seg + 1];
+    const p3 = points[Math.min(n - 1, seg + 2)];
+    for (let j = 0; j < sub; j++) {
+      const u = j / sub;
+      const u2 = u * u;
+      const u3 = u2 * u;
+      const x =
+        0.5 *
+        (2 * p1[0] +
+          (-p0[0] + p2[0]) * u +
+          (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * u2 +
+          (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * u3);
+      const z =
+        0.5 *
+        (2 * p1[1] +
+          (-p0[1] + p2[1]) * u +
+          (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * u2 +
+          (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * u3);
+      raw.push({ x, z, s: 0 });
+    }
+  }
+  raw.push({ x: points[n - 1][0], z: points[n - 1][1], s: 0 });
+
+  let totalLen = 0;
+  for (let i = 1; i < raw.length; i++) {
+    totalLen += Math.hypot(raw[i].x - raw[i - 1].x, raw[i].z - raw[i - 1].z);
+    raw[i].s = totalLen;
+  }
+
+  const samples = [];
+  let rIdx = 0;
+  for (let i = 0; i < count; i++) {
+    const targetS = (i / (count - 1)) * totalLen;
+    while (rIdx < raw.length - 2 && raw[rIdx + 1].s < targetS) {
+      rIdx++;
+    }
+    const a = raw[rIdx];
+    const b = raw[rIdx + 1];
+    const segLen = b.s - a.s;
+    const frac = segLen > 1e-6 ? (targetS - a.s) / segLen : 0;
+    samples.push({
+      x: a.x + (b.x - a.x) * frac,
+      y: 0,
+      z: a.z + (b.z - a.z) * frac,
+      s: targetS,
+      u: i / (count - 1),
+      tx: 1,
+      tz: 0,
+      nx: 0,
+      nz: 1
+    });
+  }
+
+  for (let i = 0; i < count; i++) {
+    const prev = samples[Math.max(0, i - 1)];
+    const next = samples[Math.min(count - 1, i + 1)];
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    samples[i].tx = dx / len;
+    samples[i].tz = dz / len;
+    samples[i].nx = -samples[i].tz;
+    samples[i].nz = samples[i].tx;
+  }
+
+  return { samples, totalLength: totalLen };
+}
+
+function sampleOpenSpline3D(points, count) {
+  const n = points.length;
+  const raw = [];
+  const sub = 22;
+  for (let seg = 0; seg < n - 1; seg++) {
+    const p0 = points[Math.max(0, seg - 1)];
+    const p1 = points[seg];
+    const p2 = points[seg + 1];
+    const p3 = points[Math.min(n - 1, seg + 2)];
+    for (let j = 0; j < sub; j++) {
+      const u = j / sub;
+      const u2 = u * u;
+      const u3 = u2 * u;
+      const x =
+        0.5 *
+        (2 * p1[0] +
+          (-p0[0] + p2[0]) * u +
+          (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * u2 +
+          (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * u3);
+      const z =
+        0.5 *
+        (2 * p1[1] +
+          (-p0[1] + p2[1]) * u +
+          (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * u2 +
+          (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * u3);
+      const y0 = p0[2] || 0, y1 = p1[2] || 0, y2 = p2[2] || 0, y3 = p3[2] || 0;
+      const y =
+        0.5 *
+        (2 * y1 +
+          (-y0 + y2) * u +
+          (2 * y0 - 5 * y1 + 4 * y2 - y3) * u2 +
+          (-y0 + 3 * y1 - 3 * y2 + y3) * u3);
+      raw.push({ x, y, z, s: 0 });
+    }
+  }
+  const last = points[n - 1];
+  raw.push({ x: last[0], y: last[2] || 0, z: last[1], s: 0 });
+
+  let totalLen = 0;
+  for (let i = 1; i < raw.length; i++) {
+    totalLen += Math.hypot(raw[i].x - raw[i - 1].x, raw[i].z - raw[i - 1].z);
+    raw[i].s = totalLen;
+  }
+
+  const samples = [];
+  let rIdx = 0;
+  for (let i = 0; i < count; i++) {
+    const targetS = (i / (count - 1)) * totalLen;
+    while (rIdx < raw.length - 2 && raw[rIdx + 1].s < targetS) {
+      rIdx++;
+    }
+    const a = raw[rIdx];
+    const b = raw[rIdx + 1];
+    const segLen = b.s - a.s;
+    const frac = segLen > 1e-6 ? (targetS - a.s) / segLen : 0;
+    samples.push({
+      x: a.x + (b.x - a.x) * frac,
+      y: a.y + (b.y - a.y) * frac,
+      z: a.z + (b.z - a.z) * frac,
+      s: targetS,
+      u: i / (count - 1),
+      tx: 1,
+      tz: 0,
+      nx: 0,
+      nz: 1,
+      slope: 0,
+      curvature: 0,
+      mainU: 0,
+      distToMain: 0
+    });
+  }
+
+  // Smooth elevation interior slightly while locking exact endpoints to main track!
+  for (let pass = 0; pass < 2; pass++) {
+    const ys = samples.map((s) => s.y);
+    for (let i = 2; i < count - 2; i++) {
+      samples[i].y = ys[i - 2] * 0.14 + ys[i - 1] * 0.22 + ys[i] * 0.28 + ys[i + 1] * 0.22 + ys[i + 2] * 0.14;
+    }
+  }
+
+  for (let i = 0; i < count; i++) {
+    const prev = samples[Math.max(0, i - 1)];
+    const next = samples[Math.min(count - 1, i + 1)];
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz) || 1;
+    samples[i].tx = dx / len;
+    samples[i].tz = dz / len;
+    samples[i].nx = -samples[i].tz;
+    samples[i].nz = samples[i].tx;
+    samples[i].slope = (next.y - prev.y) / len;
+  }
+
+  const ds = totalLen / Math.max(1, count - 1);
+  for (let i = 0; i < count; i++) {
+    const prev = samples[Math.max(0, i - 2)];
+    const next = samples[Math.min(count - 1, i + 2)];
+    const span = Math.max(1, Math.min(count - 1, i + 2) - Math.max(0, i - 2));
+    const dtx = next.tx - prev.tx;
+    const dtz = next.tz - prev.tz;
+    samples[i].curvature = (dtx * samples[i].nx + dtz * samples[i].nz) / (span * ds);
+  }
+
+  smoothCurvatureArray(samples, false, 6);
+
+  return { samples, totalLength: totalLen };
+}
+
+function alignStartIndex(samples, totalLength, startX, startZ) {
+  let bestIdx = 0;
+  let bestD2 = Infinity;
+  for (let i = 0; i < samples.length; i++) {
+    const dx = samples[i].x - startX;
+    const dz = samples[i].z - startZ;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestIdx = i;
+    }
+  }
+  const rotated = [];
+  const n = samples.length;
+  for (let i = 0; i < n; i++) {
+    const src = samples[(bestIdx + i) % n];
+    rotated.push({
+      ...src,
+      s: (i / n) * totalLength,
+      u: i / n
+    });
+  }
+  return rotated;
+}
+
+function buildPitBoxes(pitSamples) {
+  const boxes = [];
+  const startU = 0.22;
+  const endU = 0.78;
+  const pullInOffset = -4.0;
+
+  for (let slot = 0; slot < 8; slot++) {
+    const u = startU + (slot / 7) * (endU - startU);
+    const idx = Math.round(u * (pitSamples.length - 1));
+    const p = pitSamples[idx];
+    boxes.push({
+      slot,
+      u,
+      pitS: p.s,
+      fastX: p.x,
+      fastZ: p.z,
+      boxX: p.x + p.nx * pullInOffset,
+      boxZ: p.z + p.nz * pullInOffset,
+      garageX: p.x + p.nx * (pullInOffset - 6.6),
+      garageZ: p.z + p.nz * (pullInOffset - 6.6),
+      tx: p.tx,
+      tz: p.tz,
+      nx: p.nx,
+      nz: p.nz
+    });
+  }
+  return boxes;
+}
+
+/**
+ * Helper to generate standard parallel F1 pit-lane control points north of a horizontal straight at z = straightZ
+ * Supports any centerX so both clockwise (top-straight) and counter-clockwise (bottom-straight) circuits align 1:1!
+ */
+function makeStraightPitPoints(straightZ, halfWidth, spanX = 152, centerX = 0) {
+  const pitZ = straightZ - (halfWidth + 14.5);
+  const edgeZ = straightZ - (halfWidth - 3.8);
+  const rampZ = straightZ - (halfWidth + 2.0);
+  return [
+    [centerX - spanX - 6, edgeZ],
+    [centerX - spanX + 16, rampZ],
+    [centerX - spanX + 38, pitZ + 2.5],
+    [centerX - spanX + 66, pitZ],
+    [centerX - 12, pitZ],
+    [centerX + spanX - 96, pitZ],
+    [centerX + spanX - 48, pitZ + 2.5],
+    [centerX + spanX - 24, rampZ],
+    [centerX + spanX, edgeZ]
+  ];
+}
+
+// ============================================================================
+// 16 WORLD-FAMOUS FORMULA 1, EIFEL & MULTI-ROUTE CIRCUITS
+// ============================================================================
+export const TRACK_DEFS = [
+  // 1. SPA-FRANCORCHAMPS (Belgien – 19 Kurven, Original 102m Ardennen-Höhenprofil!)
+  {
+    id: 'spa',
+    flag: '🇧🇪',
+    country: 'Belgien',
+    name: 'Spa-Francorchamps',
+    shortName: 'SPA',
+    tag: 'Original 19 Kurven · Eau Rouge, Pouhon & Stavelot-Tal',
+    elevBadge: '↕ 102m',
+    accentColor: '#e52521',
+    theme: 'classic',
+    sampleCount: 880,
+    halfWidth: 8.4,
+    curbWidth: 1.4,
+    runoffWidth: 11.0,
+    wallOffset: 20.0,
+    offroadSurface: 'grass',
+    offroadDrag: 0.56,
+    offroadGrip: 0.52,
+    startPoint: [222, 151],
+    controlPoints: [
+      // Start/Finish Straight (Bus Stop exit -> Grid -> T1 La Source!)
+      [70, 151, 0],
+      [154, 151, 0],
+      [238, 151, 0],
+      [322, 151, 0],
+      // T1 La Source hairpin -> steep plunge into Eau Rouge valley (-5.6m)!
+      [336, 200, -1.6],
+      [252, 242, -5.0],
+      [161, 256, -5.6],
+      // T2-T3-T4 Eau Rouge / Raidillon steep uphill surge (+24m climb!)
+      [105, 256, 2.2],
+      [63, 284, 12.2],
+      [14, 249, 18.6],
+      // Kemmel Straight climbing to Les Combes summit (+22.5m!)
+      [-70, 242, 20.4],
+      [-175, 214, 21.8],
+      [-273, 178, 22.5],
+      // T5-T6-T7 Les Combes / Malmedy right-left-right
+      [-287, 129, 21.0],
+      [-329, 108, 19.2],
+      // Downhill plunge to T8 Bruxelles (Rivage) hairpin
+      [-336, -17, 11.5],
+      [-308, -53, 9.8],
+      [-273, -17, 8.8],
+      // T9 No-Name -> T10-T11 Pouhon double-apex downhill left!
+      [-259, 45, 7.0],
+      [-189, 81, 4.4],
+      [-126, 95, 2.6],
+      [-105, 18, 0.4],
+      // Downhill chute -> T12-T13 Campus / Fagnes chicane
+      [-182, -115, -3.6],
+      [-147, -164, -5.4],
+      // T14 Stavelot (lowest valley point -8.0m -> 30.5m game vertical drop!)
+      [-182, -255, -7.8],
+      [-112, -284, -8.0],
+      // T15-T16-T17 Blanchimont sweeping high-speed uphill return!
+      [-70, -185, -5.6],
+      [-70, -53, -3.4],
+      [-35, 46, -1.8],
+      [21, 88, -0.5],
+      // T18-T19 Bus Stop Chicane -> Start/Finish!
+      [28, 137, 0]
+    ],
+    pitControlPoints: makeStraightPitPoints(151, 8.4, 122, 196),
+    pitHalfWidth: 3.4,
+    pitApronWidth: 6.0,
+    env: {
+      skyColor: 0x7cb6e6,
+      fogColor: 0x9cc8ea,
+      groundColor: 0x438a3b,
+      asphaltColor: '#393e47',
+      curbA: '#e52521',
+      curbB: '#f5f7fa',
+      runoffColor: 0x2a69b8,
+      gravelColor: 0xcbb994,
+      wallColorA: 0xe52521,
+      wallColorB: 0xf8fafc
+    }
+  },
+
+  // 2. NÜRBURGRING GP-STRECKE (Deutschland – 16 Kurven, Original 56m Gefälle zur Dunlop-Kehre!)
+  {
+    id: 'nurburgring_gp',
+    flag: '🇩🇪',
+    country: 'Deutschland',
+    name: 'Nürburgring GP',
+    shortName: 'NÜRBURGRING',
+    tag: 'Eifel 16 Kurven · Mercedes-Arena, Dunlop-Kehre & Schumacher-S',
+    elevBadge: '↕ 56m',
+    accentColor: '#dc2626',
+    theme: 'eifel',
+    sampleCount: 840,
+    halfWidth: 8.4,
+    curbWidth: 1.4,
+    runoffWidth: 11.0,
+    wallOffset: 20.0,
+    offroadSurface: 'grass',
+    offroadDrag: 0.56,
+    offroadGrip: 0.52,
+    startPoint: [-139, -38],
+    controlPoints: [
+      // Start/Finish Straight (Coca-Cola exit -> Grid -> T1 Castrol-S!)
+      [-324, -38, 0],
+      [-218, -38, 0],
+      [-112, -38, 0],
+      [-7, -38, 0],
+      // T1 Castrol-S (sharp right) -> T2-T3-T4-T5 Mercedes-Arena stadium loop!
+      [-12, 6, -2.2],
+      [-39, 48, -4.0],
+      [40, 99, -5.8],
+      [64, 70, -6.8],
+      [34, 29, -7.8],
+      [66, -9, -8.8],
+      // T6 RTL-Kurve -> T7 Ford-Kurve (steep downhill plunge!)
+      [157, -78, -11.5],
+      [119, -159, -14.2],
+      // Steep descent into T8 Dunlop-Kehre (deepest valley -18.5m = real 56m drop!)
+      [257, -148, -17.0],
+      [358, -143, -18.5],
+      [367, -87, -18.0],
+      // T9-T10 Michael-Schumacher-S (blistering fast uphill esses!)
+      [240, -81, -13.0],
+      [227, -27, -8.8],
+      // T11 Kumho-Kurve -> T12 Bit-Kurve (climbing onto back straight!)
+      [136, 42, -4.8],
+      [187, 126, -1.8],
+      [154, 155, -0.4],
+      // Long climbing back straight -> T13 Hatzenbach-Bogen (+1.6m crest!)
+      [5, 159, 1.4],
+      [-118, 103, 1.6],
+      // T14-T15 Veedol-Schikane (NGK-Schikane!)
+      [-229, 42, 0.8],
+      [-276, 59, 0.4],
+      // T16 Coca-Cola-Kurve back onto Start/Finish!
+      [-364, 0, 0],
+      [-367, -35, 0]
+    ],
+    pitControlPoints: makeStraightPitPoints(-38, 8.4, 148, -165),
+    pitHalfWidth: 3.5,
+    pitApronWidth: 6.2,
+    env: {
+      skyColor: 0x73b0df,
+      fogColor: 0x9ac3e3,
+      groundColor: 0x2f6d34,
+      asphaltColor: '#343942',
+      curbA: '#dc2626',
+      curbB: '#f8fafc',
+      runoffColor: 0x4b5563,
+      gravelColor: 0xc9b998,
+      wallColorA: 0xdc2626,
+      wallColorB: 0xf8fafc
+    }
+  },
+
+  // 3. NÜRBURGRING NORDSCHLEIFE 24H (Grüne Hölle + GP-Schleife – Original 300m Eifel-Höhenprofil!)
+  {
+    id: 'nordschleife',
+    flag: '🇩🇪',
+    country: 'Deutschland',
+    name: 'Nordschleife 24h',
+    shortName: 'GRÜNE HÖLLE',
+    tag: 'Grüne Hölle · Flugplatz, Fuchsröhre, Bergwerk, Karussell & Hohe Acht',
+    elevBadge: '↕ 300m',
+    accentColor: '#16a34a',
+    theme: 'eifel',
+    sampleCount: 960,
+    halfWidth: 8.2,
+    curbWidth: 1.35,
+    runoffWidth: 9.5,
+    wallOffset: 17.5,
+    offroadSurface: 'grass',
+    offroadDrag: 0.56,
+    offroadGrip: 0.50,
+    startPoint: [219, -101],
+    controlPoints: [
+      // Start/Finish Straight (Tiergarten/Hohenrain -> GP Start straight!)
+      [63, -101, 0],
+      [150, -101, 0],
+      [237, -101, 0],
+      [323, -101, 0],
+      // GP-Schleife (AMG-Arena -> Goodyear-Kehre -> Michael-Schumacher-S -> Hatzenbach!)
+      [436, -99, -4.2],
+      [438, -39, -4.5],
+      [303, -9, -2.0],
+      [157, -20, 0.4],
+      // Hatzenbach -> Hocheichen -> Quiddelbacher Höhe -> Flugplatz crest (+7.0m!)
+      [141, 105, 2.5],
+      [70, 153, 7.0],
+      // Schwedenkreuz -> Aremberg -> Fuchsröhre steep plunge (-11.0m)!
+      [32, 223, 3.5],
+      [-53, 197, -4.8],
+      [-138, 170, -11.0],
+      // Adenauer Forst -> Metzgesfeld -> Kallenhard -> Wehrseifen -> Ex-Mühle -> Bergwerk (-15.0m lowest!)
+      [-149, 229, -8.5],
+      [-222, 230, -11.5],
+      [-285, 186, -13.6],
+      [-342, 135, -15.0],
+      // Massive Eifel climb: Kesselchen -> Klostertal -> Caracciola-Karussell -> Hohe Acht (+21.0m peak!)
+      [-333, 29, -6.5],
+      [-327, -51, 2.5],
+      [-351, -93, 11.2],
+      [-438, -80, 17.0],
+      [-433, -146, 21.0],
+      // Wippermann -> Eschbach -> Brünnchen -> Pflanzgarten -> Stefan-Bellof-S -> Schwalbenschwanz!
+      [-382, -202, 16.5],
+      [-302, -209, 12.0],
+      [-233, -230, 8.2],
+      [-198, -174, 6.0],
+      [-143, -197, 2.8],
+      // Legendary flat-out Döttinger Höhe straight -> Antoniusbuche -> Tiergarten -> Hohenrain!
+      [-59, -157, 1.5],
+      [11, -118, 0.5]
+    ],
+    pitControlPoints: makeStraightPitPoints(-101, 8.2, 124, 193),
+    pitHalfWidth: 3.4,
+    pitApronWidth: 6.0,
+    env: {
+      skyColor: 0x6ea8d6,
+      fogColor: 0x94bddc,
+      groundColor: 0x265e2d,
+      asphaltColor: '#31363f',
+      curbA: '#dc2626',
+      curbB: '#f8fafc',
+      runoffColor: 0x3b6e3c,
+      gravelColor: 0xc2b290,
+      wallColorA: 0x16a34a,
+      wallColorB: 0xf8fafc
+    }
+  },
+
+  // 4. CIRCUIT DE MONACO (Fürstentum Monaco – 19 Kurven, Original 42m Casino-Berg, Fairmont-Haarnadel & Tunnel!)
+  {
+    id: 'monaco',
+    flag: '🇲🇨',
+    country: 'Monaco',
+    name: 'Circuit de Monaco',
+    shortName: 'MONACO',
+    tag: 'Original 19 Kurven · Beau Rivage, Casino, Fairmont-Kehre & Tunnel',
+    elevBadge: '↕ 42m',
+    accentColor: '#38bdf8',
+    theme: 'harbor',
+    harborSouth: true,
+    tunnelRange: [0.47, 0.61],
+    sampleCount: 840,
+    halfWidth: 6.8,
+    curbWidth: 1.15,
+    runoffWidth: 1.5,
+    wallOffset: 9.0,
+    offroadSurface: 'curb',
+    offroadDrag: 0.82,
+    offroadGrip: 0.78,
+    startPoint: [-13, -248],
+    controlPoints: [
+      // Start/Finish Boulevard Albert 1er (Antony Noghès exit -> Grid -> T1 Sainte Devote!)
+      [-173, -248, 0],
+      [-83, -248, 0],
+      [6, -248, 0],
+      [95, -248, 0],
+      // T1 Sainte Devote -> Steep Beau Rivage uphill climb!
+      [137, -209, 1.5],
+      [118, -114, 6.2],
+      [99, -20, 11.4],
+      // T3 Massenet -> T4 Casino Square (highest summit +15.6m = real +42m!)
+      [109, 40, 14.8],
+      [180, 23, 15.6],
+      // Straight -> T5 Mirabeau Haute (steep plunge!)
+      [254, 78, 12.8],
+      [240, 125, 10.2],
+      // T6 Grand Hotel / Fairmont Hairpin (legendary slowest 180° hairpin!)
+      [161, 118, 7.4],
+      [132, 130, 5.8],
+      [147, 164, 4.4],
+      // T7 Mirabeau Bas -> T8 Portier (onto seafront!)
+      [204, 193, 3.0],
+      [188, 248, 1.6],
+      // T9 MONACO TUNNEL (fast sweeping right at Mediterranean sea level!)
+      [83, 236, 0.9],
+      [8, 168, 0.4],
+      [1, 68, 0.1],
+      // T10-T11 Nouvelle Chicane (hard braking harbor chicane!)
+      [4, -16, 0],
+      [28, -47, 0],
+      [9, -87, 0],
+      // Harbor Boulevard -> T12 Tabac
+      [13, -171, 0],
+      [-32, -171, 0],
+      // T13-T16 Swimming Pool (Piscine) S-Chicanes!
+      [-94, -152, 0],
+      [-145, -162, 0],
+      [-181, -116, 0],
+      // T18 La Rascasse (tight right hairpin!) -> T19 Antony Noghès!
+      [-243, -120, 0],
+      [-254, -180, 0],
+      [-224, -236, 0]
+    ],
+    pitControlPoints: makeStraightPitPoints(-248, 6.8, 128, -39),
+    pitHalfWidth: 3.3,
+    pitApronWidth: 5.8,
+    env: {
+      skyColor: 0x5aa3d8,
+      fogColor: 0x84b9de,
+      groundColor: 0x67707d,
+      asphaltColor: '#2c3037',
+      curbA: '#ef4444',
+      curbB: '#ffffff',
+      runoffColor: 0x4b5563,
+      gravelColor: 0x9ca3af,
+      wallColorA: 0xef4444,
+      wallColorB: 0xf1f5f9
+    }
+  },
+
+  // 5. INTERLAGOS – BRAZILIAN GP (Brasilien – 15 Kurven, Original 43m Kessel, Senna-S & Subida dos Boxes!)
+  {
+    id: 'interlagos',
+    flag: '🇧🇷',
+    country: 'Brasilien',
+    name: 'Interlagos GP',
+    shortName: 'INTERLAGOS',
+    tag: 'Original 15 Kurven · Senna-S, Descida do Lago & Vollgas-Steigung',
+    elevBadge: '↕ 43m',
+    accentColor: '#22c55e',
+    theme: 'brazil',
+    sampleCount: 820,
+    halfWidth: 8.4,
+    curbWidth: 1.4,
+    runoffWidth: 10.5,
+    wallOffset: 17.5,
+    offroadSurface: 'grass',
+    offroadDrag: 0.56,
+    offroadGrip: 0.52,
+    startPoint: [-1, 188],
+    controlPoints: [
+      // Subida dos Boxes / Start-Finish Straight -> T1 Senna-S!
+      [-196, 188, 0],
+      [-84, 188, 0],
+      [28, 188, 0],
+      [141, 188, 0],
+      // T1-T2 Senna-S (plunging downhill left-right!)
+      [181, 154, -3.8],
+      [171, 111, -7.0],
+      // T3 Curva do Sol (sweeping left)
+      [246, 47, -10.2],
+      [272, -35, -11.2],
+      // Reta Oposta (long back straight!)
+      [176, -118, -9.2],
+      [64, -188, -8.2],
+      // T4-T5 Descida do Lago (fast double-left to lowest lake basin -13.5m!)
+      [-12, -166, -11.8],
+      [-47, -94, -13.5],
+      // Straight -> T6-T7 Ferradura (fast climbing right)
+      [22, 6, -10.2],
+      [34, 96, -7.4],
+      // T8 Laranjinha -> T9 Pinheirinho (wide, folding-free authentic hairpin!)
+      [-36, 128, -6.2],
+      [-82, 92, -7.8],
+      [-46, 42, -8.6],
+      [-62, 6, -9.4],
+      // T10 Bico de Pato (slow right hairpin!)
+      [-154, 44, -10.6],
+      [-192, 6, -11.4],
+      // T11 Mergulho -> T12 Junção (crucial uphill exit!)
+      [-104, -56, -11.8],
+      [-112, -110, -12.6],
+      [-172, -118, -12.8],
+      // T13-T14-T15 Arquibancadas / curved full-throttle uphill climb to Start/Finish!
+      [-244, -31, -10.0],
+      [-272, 79, -5.8],
+      [-245, 151, -2.2]
+    ],
+    pitControlPoints: makeStraightPitPoints(188, 8.4, 156, -27),
+    pitHalfWidth: 3.5,
+    pitApronWidth: 6.2,
+    env: {
+      skyColor: 0x6ec3f0,
+      fogColor: 0x99d4f2,
+      groundColor: 0x3b8f3e,
+      asphaltColor: '#363b42',
+      curbA: '#16a34a',
+      curbB: '#facc15',
+      runoffColor: 0x2563eb,
+      gravelColor: 0xd1be97,
+      wallColorA: 0x16a34a,
+      wallColorB: 0xfacc15
+    }
+  },
+
+  // 2. TOKYO DRIFT PARKHAUS (Japan – 4 Parkdecks, Spiralrampen, Neon & Express-Rampe!)
+  {
+    id: 'tokyo_garage',
+    flag: '🇯🇵',
+    country: 'Japan',
+    name: 'Tokyo Drift Parkhaus',
+    shortName: 'PARKHAUS',
+    tag: '4 Parkdecks · Spiralrampen, Beton-Drifts & Express-Cut',
+    elevBadge: '🅿️ ↕ 25m',
+    accentColor: '#facc15',
+    theme: 'garage',
+    halfWidth: 7.8,
+    curbWidth: 1.15,
+    runoffWidth: 2.0,
+    wallOffset: 10.0,
+    offroadSurface: 'curb',
+    offroadDrag: 0.84,
+    offroadGrip: 0.80,
+    startPoint: [34, 106],
+    controlPoints: [
+      // DECK 1 (Erdgeschoss, y = 0m) – Main Parking Deck & Underground Tuner Pit Lane
+      [-146, 106, 0],
+      [-46, 106, 0],
+      [48, 106, 0],
+      [146, 106, 0],
+      // SPIRAL RAMP 1 -> DECK 2 (+9m)
+      [196, 100, 1.2],
+      [230, 68, 5.2],
+      [226, 18, 9.0],
+      // DECK 2 – Enge Beton-Haarnadel & Switchback-Rampe hoch zu Deck 3 (+16m)
+      [168, 10, 9.6],
+      [108, 14, 10.4],
+      [96, -28, 12.8],
+      [158, -50, 15.5],
+      [218, -70, 18.4],
+      // SPIRAL RAMP 2 -> ROOFTOP DECK 4 (+25m Shibuya Dach-Arena!)
+      [206, -120, 22.8],
+      [126, -142, 25.0],
+      [28, -144, 25.2],
+      [-72, -142, 23.6],
+      [-160, -126, 20.0],
+      // WEST SPIRAL ABFAHRT – Steile Drift-Switchbacks zurück auf Deck 1!
+      [-224, -92, 16.0],
+      [-236, -34, 11.4],
+      [-182, -14, 8.4],
+      [-226, 38, 3.8],
+      [-208, 90, 0.8],
+      [-178, 105, 0]
+    ],
+    branches: [
+      {
+        id: 'spiral_express',
+        label: '🌀 SPIRAL-RAMPE',
+        color: '#facc15',
+        halfWidth: 6.2,
+        curbWidth: 1.0,
+        wallOffset: 9.0,
+        startU: 0.45,
+        endU: 0.74,
+        side: -1,
+        midPoints: [
+          [26, -106, 22.0],
+          [-62, -80, 17.8],
+          [-138, -60, 13.8]
+        ]
+      }
+    ],
+    pitControlPoints: makeStraightPitPoints(106, 7.8, 144),
+    pitHalfWidth: 3.3,
+    pitApronWidth: 5.8,
+    env: {
+      skyColor: 0x090e1c,
+      fogColor: 0x111a30,
+      groundColor: 0x1e2534,
+      asphaltColor: '#434b57',
+      curbA: '#facc15',
+      curbB: '#18181b',
+      runoffColor: 0x2c3442,
+      gravelColor: 0x3b4454,
+      wallColorA: 0xfacc15,
+      wallColorB: 0x18181b
+    }
+  },
+
+  // 3. ALPEN-PASS SPLIT GP (Schweiz – 2 taktische Abzweigungen!)
+  {
+    id: 'alps_split',
+    flag: '🇨🇭',
+    country: 'Schweiz',
+    name: 'Alpen-Pass Split',
+    shortName: 'ALPEN SPLIT',
+    tag: '2 Abzweigungen · Berg-Abkürzung & See-Gabelung',
+    elevBadge: '↕ 24m',
+    accentColor: '#38bdf8',
+    theme: 'classic',
+    halfWidth: 8.8,
+    curbWidth: 1.4,
+    runoffWidth: 11.0,
+    wallOffset: 20.5,
+    offroadSurface: 'grass',
+    offroadDrag: 0.56,
+    offroadGrip: 0.52,
+    startPoint: [36, 112],
+    controlPoints: [
+      [-154, 112, 0],
+      [-52, 112, 0],
+      [52, 112, 0],
+      [158, 112, 0],
+      // Wide sweeping East Alpine Climb
+      [234, 102, 2.5],
+      [272, 42, 11.5],
+      [266, -34, 18.5],
+      [212, -108, 22.0],
+      // Outer North Alpine Ridge (fast & wide!)
+      [126, -142, 23.0],
+      [26, -144, 19.5],
+      [-74, -138, 14.5],
+      [-168, -124, 9.0],
+      // Wide West Lakeside Sweep
+      [-248, -82, 2.2],
+      [-274, -10, -1.5],
+      [-258, 62, -0.8],
+      [-214, 106, 0]
+    ],
+    branches: [
+      {
+        id: 'gipfel_pass',
+        label: '⛰️ GIPFEL-CUT',
+        color: '#38bdf8',
+        halfWidth: 6.3,
+        curbWidth: 1.15,
+        wallOffset: 11.5,
+        startU: 0.20,
+        endU: 0.50,
+        side: -1,
+        midPoints: [
+          [210, -24, 15.8],
+          [122, -62, 16.5],
+          [32, -90, 17.2]
+        ]
+      },
+      {
+        id: 'ufer_route',
+        label: '🌊 UFER-CUT',
+        color: '#facc15',
+        halfWidth: 6.5,
+        curbWidth: 1.15,
+        wallOffset: 11.8,
+        startU: 0.56,
+        endU: 0.80,
+        side: -1,
+        midPoints: [
+          [-168, -76, 6.0],
+          [-192, -12, 2.2],
+          [-202, 46, 0.5]
+        ]
+      }
+    ],
+    pitControlPoints: makeStraightPitPoints(112, 8.8, 154),
+    pitHalfWidth: 3.5,
+    pitApronWidth: 6.2,
+    env: {
+      skyColor: 0x70b8ee,
+      fogColor: 0x98ccf2,
+      groundColor: 0x438a3b,
+      asphaltColor: '#383d46',
+      curbA: '#e52521',
+      curbB: '#ffffff',
+      runoffColor: 0x2a69b8,
+      gravelColor: 0xcbb994,
+      wallColorA: 0xe52521,
+      wallColorB: 0xf8fafc
+    }
+  },
+
+  // 3. NEO-TOKYO SPLIT NIGHT (Japan – Flutlicht-Stadtkurs mit 2 Abzweigungen!)
+  {
+    id: 'tokyo_split',
+    flag: '🇯🇵',
+    country: 'Japan',
+    name: 'Neo-Tokyo Split',
+    shortName: 'NEO-TOKYO',
+    tag: '2 Abzweigungen · Neon-Abkürzungen bei Nacht',
+    elevBadge: '🌙 NACHT',
+    accentColor: '#c084fc',
+    theme: 'night',
+    halfWidth: 7.8,
+    curbWidth: 1.2,
+    runoffWidth: 1.8,
+    wallOffset: 10.2,
+    offroadSurface: 'curb',
+    offroadDrag: 0.82,
+    offroadGrip: 0.78,
+    startPoint: [36, 104],
+    controlPoints: [
+      [-148, 104, 0],
+      [-48, 104, 0],
+      [50, 104, 0],
+      [148, 104, 0],
+      // East Neon Expressway
+      [212, 98, 0.8],
+      [234, 52, 2.0],
+      [234, -26, 2.4],
+      [204, -88, 1.8],
+      // Outer Bayfront Boulevard
+      [124, -118, 1.2],
+      [24, -122, 1.0],
+      [-76, -118, 1.4],
+      [-168, -104, 2.0],
+      // West Stadium Highway Loop
+      [-228, -64, 2.0],
+      [-236, 4, 1.4],
+      [-224, 68, 0.6],
+      [-192, 100, 0]
+    ],
+    branches: [
+      {
+        id: 'shibuya_cut',
+        label: '🌃 EXPRESS-CUT',
+        color: '#38bdf8',
+        halfWidth: 5.9,
+        curbWidth: 1.05,
+        wallOffset: 8.6,
+        startU: 0.20,
+        endU: 0.50,
+        side: -1,
+        midPoints: [
+          [182, -18, 2.0],
+          [108, -48, 1.6],
+          [28, -76, 1.4]
+        ]
+      },
+      {
+        id: 'bay_bypass',
+        label: '⚡ BAY-CUT',
+        color: '#f472b6',
+        halfWidth: 6.0,
+        curbWidth: 1.05,
+        wallOffset: 8.8,
+        startU: 0.56,
+        endU: 0.80,
+        side: -1,
+        midPoints: [
+          [-154, -64, 1.8],
+          [-174, -8, 1.4],
+          [-180, 44, 0.8]
+        ]
+      }
+    ],
+    pitControlPoints: makeStraightPitPoints(104, 7.8, 148),
+    pitHalfWidth: 3.3,
+    pitApronWidth: 5.8,
+    env: {
+      skyColor: 0x080f24,
+      fogColor: 0x101c3a,
+      groundColor: 0x1c2436,
+      asphaltColor: '#252b38',
+      curbA: '#ec4899',
+      curbB: '#38bdf8',
+      runoffColor: 0x1e293b,
+      gravelColor: 0x334155,
+      wallColorA: 0x38bdf8,
+      wallColorB: 0xf8fafc
+    }
+  },
+
+  // 4. CANYON CROSSROADS (USA – Wüsten-Canyon mit 2 taktischen Splits!)
+  {
+    id: 'canyon_split',
+    flag: '🇺🇸',
+    country: 'USA',
+    name: 'Canyon Crossroads',
+    shortName: 'CANYON SPLIT',
+    tag: '2 Abzweigungen · Mesa-Schlucht & Dünen-Loop',
+    elevBadge: '↕ 22m',
+    accentColor: '#f59e0b',
+    theme: 'dune',
+    halfWidth: 9.6,
+    curbWidth: 1.45,
+    runoffWidth: 13.0,
+    wallOffset: 23.0,
+    offroadSurface: 'sand',
+    offroadDrag: 0.54,
+    offroadGrip: 0.48,
+    startPoint: [40, 114],
+    controlPoints: [
+      [-160, 114, 0],
+      [-54, 114, 0],
+      [54, 114, 0],
+      [162, 114, 0],
+      // Sweeping Red-Rock Mesa Rim
+      [244, 104, 3.0],
+      [284, 44, 11.2],
+      [276, -38, 17.5],
+      [220, -110, 19.2],
+      [130, -138, 15.8],
+      [28, -138, 9.5],
+      [-78, -136, 3.5],
+      [-178, -120, 1.5],
+      // Wide Western Canyon Bank
+      [-258, -76, 6.2],
+      [-284, -4, 10.0],
+      [-264, 68, 4.8],
+      [-216, 108, 0.8]
+    ],
+    branches: [
+      {
+        id: 'mesa_canyon',
+        label: '🏜️ MESA-PASS',
+        color: '#38bdf8',
+        halfWidth: 6.5,
+        curbWidth: 1.2,
+        wallOffset: 12.2,
+        startU: 0.20,
+        endU: 0.50,
+        side: -1,
+        midPoints: [
+          [218, -24, 14.0],
+          [128, -60, 11.2],
+          [32, -88, 7.8]
+        ]
+      },
+      {
+        id: 'dune_bypass',
+        label: '⚡ DÜNEN-CUT',
+        color: '#facc15',
+        halfWidth: 6.7,
+        curbWidth: 1.2,
+        wallOffset: 12.5,
+        startU: 0.56,
+        endU: 0.80,
+        side: -1,
+        midPoints: [
+          [-174, -76, 3.0],
+          [-198, -10, 5.2],
+          [-208, 48, 3.5]
+        ]
+      }
+    ],
+    pitControlPoints: makeStraightPitPoints(114, 9.6, 160),
+    pitHalfWidth: 3.6,
+    pitApronWidth: 6.4,
+    env: {
+      skyColor: 0xf4c37e,
+      fogColor: 0xf3cf96,
+      groundColor: 0xe3ba77,
+      asphaltColor: '#373a40',
+      curbA: '#ff7a18',
+      curbB: '#ffffff',
+      runoffColor: 0xd7a860,
+      gravelColor: 0xd9a75f,
+      wallColorA: 0xff7a18,
+      wallColorB: 0xffffff
+    }
+  },
+
+  // 2. MONZA (Italien - Tempel der Geschwindigkeit)
+  {
+    id: 'monza',
+    flag: '🇮🇹',
+    country: 'Italien',
+    name: 'Autodromo Monza',
+    shortName: 'MONZA',
+    tag: 'Highspeed · Schikanen, Lesmo & Parabolica',
+    elevBadge: '↕ 5m',
+    accentColor: '#dc2626',
+    theme: 'park',
+    halfWidth: 9.2,
+    curbWidth: 1.4,
+    runoffWidth: 11.5,
+    wallOffset: 21.0,
+    offroadSurface: 'gravel',
+    offroadDrag: 0.54,
+    offroadGrip: 0.50,
+    startPoint: [40, 106],
+    controlPoints: [
+      // Massive Monza Main Straight
+      [-165, 106, 0],
+      [-55, 106, 0],
+      [55, 106, 0],
+      [168, 106, 0],
+      // Prima Variante Chicane -> Curva Grande sweeping right/up
+      [212, 106, 0.5],
+      [224, 82, 1.5],
+      [258, 72, 2.2],
+      [272, 24, 3.8],
+      // Variante della Roggia -> Lesmo 1 & 2
+      [246, -24, 4.5],
+      [208, -32, 4.8],
+      [192, -68, 4.2],
+      [142, -96, 3.5],
+      // Long Back Straight (Serraglio) -> Ascari Chicane
+      [68, -98, 2.8],
+      [-16, -98, 2.2],
+      [-64, -120, 2.5],
+      [-114, -98, 2.0],
+      [-188, -92, 1.4],
+      // Parabolica wide sweeping final corner onto Main Straight!
+      [-248, -68, 0.8],
+      [-268, -8, 0.4],
+      [-256, 56, 0.2],
+      [-220, 100, 0]
+    ],
+    pitControlPoints: makeStraightPitPoints(106, 9.2, 162),
+    pitHalfWidth: 3.5,
+    pitApronWidth: 6.2,
+    env: {
+      skyColor: 0x7bc2f0,
+      fogColor: 0xa2d2f2,
+      groundColor: 0x4c8f3c,
+      asphaltColor: '#363b43',
+      curbA: '#16a34a',
+      curbB: '#ffffff',
+      runoffColor: 0x9ca3af,
+      gravelColor: 0xd4c19a,
+      wallColorA: 0xdc2626,
+      wallColorB: 0xffffff
+    }
+  },
+
+  // 4. SUZUKA CIRCUIT (Japan - Sakura Kirschblüten & S-Kurven!)
+  {
+    id: 'suzuka',
+    flag: '🇯🇵',
+    country: 'Japan',
+    name: 'Suzuka Circuit',
+    shortName: 'SUZUKA',
+    tag: 'Technik · Berühmte S-Kurven, Degner & 130R',
+    elevBadge: '↕ 12m',
+    accentColor: '#f472b6',
+    theme: 'sakura',
+    halfWidth: 8.4,
+    curbWidth: 1.35,
+    runoffWidth: 10.5,
+    wallOffset: 19.5,
+    offroadSurface: 'grass',
+    offroadDrag: 0.56,
+    offroadGrip: 0.52,
+    startPoint: [36, 108],
+    controlPoints: [
+      [-150, 108, 0],
+      [-50, 108, 0],
+      [50, 108, 0],
+      [152, 108, 0],
+      // Turn 1-2 sweeping -> Iconic climbing Suzuka S-Curves (Esses)!
+      [216, 100, 1.5],
+      [246, 60, 4.5],
+      [214, 24, 6.8],
+      [242, -16, 9.2],
+      [204, -56, 11.2],
+      // Dunlop & Degner -> Hairpin -> Spoon Curve
+      [158, -96, 10.5],
+      [92, -118, 8.2],
+      [36, -86, 5.2],
+      [-18, -118, 6.8],
+      [-86, -118, 8.5],
+      [-152, -104, 9.5],
+      // Blazing back straight -> 130R highspeed kink -> Casio Triangle Chicane!
+      [-216, -74, 5.8],
+      [-248, -18, 1.5],
+      [-236, 46, -0.8],
+      [-196, 62, -0.5],
+      [-210, 96, 0],
+      [-186, 106, 0]
+    ],
+    pitControlPoints: makeStraightPitPoints(108, 8.4, 150),
+    pitHalfWidth: 3.5,
+    pitApronWidth: 6.2,
+    env: {
+      skyColor: 0x8cc8f2,
+      fogColor: 0xb7dcf6,
+      groundColor: 0x4f9446,
+      asphaltColor: '#373c44',
+      curbA: '#e11d48',
+      curbB: '#ffffff',
+      runoffColor: 0xc2b28f,
+      gravelColor: 0xd1c2a0,
+      wallColorA: 0xe11d48,
+      wallColorB: 0xffffff
+    }
+  },
+
+  // 5. SILVERSTONE GP (Großbritannien - Maggotts & Becketts)
+  {
+    id: 'silverstone',
+    flag: '🇬🇧',
+    country: 'Großbritannien',
+    name: 'Silverstone GP',
+    shortName: 'SILVERSTONE',
+    tag: 'Highspeed · Maggotts-Becketts & Hangar Straight',
+    elevBadge: '↕ 6m',
+    accentColor: '#2563eb',
+    theme: 'park',
+    halfWidth: 9.5,
+    curbWidth: 1.45,
+    runoffWidth: 12.5,
+    wallOffset: 22.5,
+    offroadSurface: 'grass',
+    offroadDrag: 0.58,
+    offroadGrip: 0.54,
+    startPoint: [38, 110],
+    controlPoints: [
+      [-156, 110, 0],
+      [-52, 110, 0],
+      [52, 110, 0],
+      [158, 110, 0],
+      // Abbey -> Village/Loop -> Brooklands
+      [226, 102, 1.0],
+      [256, 56, 2.6],
+      [234, 4, 4.2],
+      // Iconic ultra-fast Maggotts -> Becketts -> Chapel S-flow!
+      [196, -26, 5.2],
+      [220, -76, 5.6],
+      [166, -118, 4.8],
+      [102, -96, 3.8],
+      [42, -124, 3.2],
+      // Hangar Straight -> Stowe -> Vale/Club Chicane
+      [-48, -124, 2.2],
+      [-140, -118, 1.5],
+      [-220, -90, 1.0],
+      [-256, -30, 0.8],
+      [-248, 38, 0.6],
+      [-212, 86, 0.2],
+      [-192, 108, 0]
+    ],
+    pitControlPoints: makeStraightPitPoints(110, 9.5, 156),
+    pitHalfWidth: 3.5,
+    pitApronWidth: 6.2,
+    env: {
+      skyColor: 0x89bce0,
+      fogColor: 0xadd0e8,
+      groundColor: 0x4a8742,
+      asphaltColor: '#3b4048',
+      curbA: '#111827',
+      curbB: '#ffffff',
+      runoffColor: 0x6b7280,
+      gravelColor: 0xcab998,
+      wallColorA: 0x2563eb,
+      wallColorB: 0xffffff
+    }
+  },
+
+  // 6. BAHRAIN DESERT GP (Wüsten-Canyon & Oase + F1 Endurance-Abzweigung!)
+  {
+    id: 'bahrain',
+    flag: '🇧🇭',
+    country: 'Bahrain',
+    name: 'Bahrain Desert GP',
+    shortName: 'BAHRAIN',
+    tag: '1 Abzweigung · Wüste, Oasen-Cut & Windschatten',
+    elevBadge: '↕ 20m',
+    accentColor: '#f59e0b',
+    theme: 'dune',
+    halfWidth: 10.6,
+    curbWidth: 1.5,
+    runoffWidth: 14.0,
+    wallOffset: 25.5,
+    offroadSurface: 'sand',
+    offroadDrag: 0.54,
+    offroadGrip: 0.48,
+    startPoint: [42, 114],
+    controlPoints: [
+      [-165, 114, 0],
+      [-55, 114, 0],
+      [55, 114, 0],
+      [165, 114, 0],
+      [246, 108, 2.5],
+      [288, 62, 9.8],
+      [280, -14, 14.8],
+      [230, -78, 16.5],
+      [152, -108, 12.2],
+      [64, -92, 5.2],
+      [-26, -120, -2.5],
+      [-126, -114, -3.5],
+      [-216, -86, 3.2],
+      [-276, -32, 9.6],
+      [-282, 42, 6.2],
+      [-242, 98, 1.8],
+      [-202, 112, 0]
+    ],
+    branches: [
+      {
+        id: 'endurance_cut',
+        label: '🏜️ OASEN-CUT',
+        color: '#38bdf8',
+        halfWidth: 6.8,
+        curbWidth: 1.25,
+        wallOffset: 13.0,
+        startU: 0.20,
+        endU: 0.55,
+        side: -1,
+        midPoints: [
+          [212, -10, 12.2],
+          [116, -42, 6.2],
+          [6, -68, 0.5]
+        ]
+      }
+    ],
+    pitControlPoints: makeStraightPitPoints(114, 10.6, 162),
+    pitHalfWidth: 3.6,
+    pitApronWidth: 6.4,
+    env: {
+      skyColor: 0xf4c37e,
+      fogColor: 0xf3cf96,
+      groundColor: 0xe3ba77,
+      asphaltColor: '#373a40',
+      curbA: '#ff7a18',
+      curbB: '#ffffff',
+      runoffColor: 0xd7a860,
+      gravelColor: 0xd9a75f,
+      wallColorA: 0xff7a18,
+      wallColorB: 0xffffff
+    }
+  },
+
+  // 7. RED BULL RING (Österreich - Steirische Alpen!)
+  {
+    id: 'redbullring',
+    flag: '🇦🇹',
+    country: 'Österreich',
+    name: 'Red Bull Ring',
+    shortName: 'SPIELBERG',
+    tag: 'Alpen · Steilanstieg zur Remus-Kehre & Bergab-Jagd',
+    elevBadge: '↕ 19m',
+    accentColor: '#ef4444',
+    theme: 'classic',
+    halfWidth: 9.0,
+    curbWidth: 1.4,
+    runoffWidth: 11.5,
+    wallOffset: 21.0,
+    offroadSurface: 'grass',
+    offroadDrag: 0.56,
+    offroadGrip: 0.52,
+    startPoint: [36, 106],
+    controlPoints: [
+      [-148, 106, 0],
+      [-48, 106, 0],
+      [52, 106, 0],
+      [154, 106, 0.5],
+      // Turn 1 -> Massive straight uphill climb to Turn 3 Remus Hairpin (+17.5m)!
+      [214, 96, 5.2],
+      [234, 34, 12.2],
+      [220, -48, 17.5],
+      [176, -98, 17.8],
+      // Fast downhill plunge to Schlossgold & sweeping Rindt double-left!
+      [112, -102, 13.5],
+      [48, -62, 8.2],
+      [-26, -96, 5.5],
+      [-112, -104, 3.2],
+      [-186, -68, 0.5],
+      [-216, -2, -1.2],
+      [-210, 62, -0.8],
+      [-186, 100, 0]
+    ],
+    pitControlPoints: makeStraightPitPoints(106, 9.0, 148),
+    pitHalfWidth: 3.5,
+    pitApronWidth: 6.2,
+    env: {
+      skyColor: 0x6cb5ec,
+      fogColor: 0x94c9f0,
+      groundColor: 0x3d8a39,
+      asphaltColor: '#373b44',
+      curbA: '#ef4444',
+      curbB: '#ffffff',
+      runoffColor: 0xdc2626,
+      gravelColor: 0xcab998,
+      wallColorA: 0xef4444,
+      wallColorB: 0xffffff
+    }
+  },
+
+  // 9. LAGUNA SECA (USA - Kalifornien & legendärer Corkscrew-Sturz!)
+  {
+    id: 'laguna',
+    flag: '🇺🇸',
+    country: 'USA',
+    name: 'Laguna Seca',
+    shortName: 'LAGUNA SECA',
+    tag: 'Kalifornien · Steiler Anstieg & Corkscrew-Absturz!',
+    elevBadge: '↕ 20m',
+    accentColor: '#eab308',
+    theme: 'california',
+    halfWidth: 8.4,
+    curbWidth: 1.35,
+    runoffWidth: 11.0,
+    wallOffset: 20.0,
+    offroadSurface: 'sand',
+    offroadDrag: 0.56,
+    offroadGrip: 0.50,
+    startPoint: [36, 106],
+    controlPoints: [
+      [-148, 106, 0],
+      [-48, 106, 0],
+      [50, 106, 0],
+      [150, 106, 0],
+      // Andretti Hairpin -> Fast Rahal uphill climb toward the Corkscrew (+18.5m!)
+      [216, 98, 1.5],
+      [246, 54, 5.5],
+      [212, 12, 9.2],
+      [234, -46, 14.5],
+      [184, -104, 18.6],
+      // THE CORKSCREW! Crest at +18.6m -> Plunging left-right drop down to +3.5m!
+      [112, -118, 18.5],
+      [62, -92, 11.5],
+      [20, -114, 5.2],
+      [-48, -110, 2.5],
+      // Rainey Curve -> Flowing valley return to Start/Finish
+      [-126, -104, 0.5],
+      [-196, -72, -1.2],
+      [-228, -12, -1.5],
+      [-216, 56, -0.8],
+      [-186, 100, 0]
+    ],
+    pitControlPoints: makeStraightPitPoints(106, 8.4, 148),
+    pitHalfWidth: 3.5,
+    pitApronWidth: 6.2,
+    env: {
+      skyColor: 0x8ac9f5,
+      fogColor: 0xd4dec8,
+      groundColor: 0xbfa368,
+      asphaltColor: '#3b3e45',
+      curbA: '#dc2626',
+      curbB: '#ffffff',
+      runoffColor: 0xb6955a,
+      gravelColor: 0xd2ba87,
+      wallColorA: 0xdc2626,
+      wallColorB: 0xffffff
+    }
+  },
+
+  // 10. SINGAPORE MARINA BAY (Singapur - F1 Flutlicht-Nachtrennen!)
+  {
+    id: 'singapore',
+    flag: '🇸🇬',
+    country: 'Singapur',
+    name: 'Marina Bay Night',
+    shortName: 'SINGAPUR',
+    tag: 'Nachtrennen · Flutlicht, Neon-Skyline & 90°-Schikanen',
+    elevBadge: '🌙 NACHT',
+    accentColor: '#a855f7',
+    theme: 'night',
+    halfWidth: 7.4,
+    curbWidth: 1.2,
+    runoffWidth: 1.6,
+    wallOffset: 9.5,
+    offroadSurface: 'curb',
+    offroadDrag: 0.82,
+    offroadGrip: 0.78,
+    startPoint: [36, 100],
+    controlPoints: [
+      [-142, 100, 0],
+      [-46, 100, 0],
+      [48, 100, 0],
+      [142, 100, 0],
+      // Sheares -> Memorial 90° -> Raffles Boulevard Highspeed
+      [186, 96, 0.4],
+      [204, 72, 1.5],
+      [204, 12, 2.2],
+      [202, -46, 1.8],
+      [176, -68, 1.2],
+      // Anderson Bridge & Marina Bay Waterfront Chicanes!
+      [112, -68, 1.0],
+      [76, -94, 0.8],
+      [28, -94, 0.8],
+      [0, -64, 1.0],
+      [-62, -64, 1.4],
+      [-104, -92, 2.0],
+      [-164, -88, 2.2],
+      // Final Stadium Floodlight Complex
+      [-196, -56, 1.8],
+      [-198, 4, 1.2],
+      [-172, 40, 0.6],
+      [-196, 76, 0.2],
+      [-172, 98, 0]
+    ],
+    pitControlPoints: makeStraightPitPoints(100, 7.4, 142),
+    pitHalfWidth: 3.3,
+    pitApronWidth: 5.8,
+    env: {
+      skyColor: 0x091024,
+      fogColor: 0x0f1a36,
+      groundColor: 0x1e2638,
+      asphaltColor: '#252b38',
+      curbA: '#f43f5e',
+      curbB: '#38bdf8',
+      runoffColor: 0x1e293b,
+      gravelColor: 0x334155,
+      wallColorA: 0x38bdf8,
+      wallColorB: 0xf8fafc
+    }
+  }
+];
+
+const builtTrackCache = new Map();
+
+export function buildTrack(trackId) {
+  if (builtTrackCache.has(trackId)) {
+    return builtTrackCache.get(trackId);
+  }
+  const def = TRACK_DEFS.find((t) => t.id === trackId) || TRACK_DEFS[0];
+  const minTurnRadius = def.halfWidth + def.curbWidth + 7.5;
+  const sampleCount = def.sampleCount || SAMPLE_COUNT;
+  const { samples: rawSamples, totalLength } = sampleClosedSpline(def.controlPoints, sampleCount, minTurnRadius);
+  const samples = alignStartIndex(rawSamples, totalLength, def.startPoint[0], def.startPoint[1]);
+  const pit = sampleOpenSpline(def.pitControlPoints, PIT_SAMPLE_COUNT);
+  const pitBoxes = buildPitBoxes(pit.samples);
+
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const p of samples) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  // Include pit complex & team garages inside track bounds so water/ridges NEVER clip garages on CW circuits!
+  for (const b of pitBoxes) {
+    if (b.garageX - 10 < minX) minX = b.garageX - 10;
+    if (b.garageX + 10 > maxX) maxX = b.garageX + 10;
+    if (b.garageZ - 6 < minZ) minZ = b.garageZ - 6;
+    if (b.fastZ + 6 > maxZ) maxZ = b.fastZ + 6;
+  }
+
+  const pitStartPt = pit.samples[0];
+  const pitEndPt = pit.samples[pit.samples.length - 1];
+  const pitEntrySampleIdx = findNearestSampleIndex(samples, pitStartPt.x, pitStartPt.z);
+  const pitExitSampleIdx = findNearestSampleIndex(samples, pitEndPt.x, pitEndPt.z);
+
+  const checkpoints = [0.16, 0.33, 0.50, 0.67, 0.84];
+
+  const track = {
+    ...def,
+    samples,
+    sampleCount: samples.length,
+    totalLength,
+    pitSamples: pit.samples,
+    pitLength: pit.totalLength,
+    pitBoxes,
+    pitEntrySampleIdx,
+    pitExitSampleIdx,
+    pitEntryU: samples[pitEntrySampleIdx].u,
+    pitExitU: samples[pitExitSampleIdx].u,
+    pitCenterPoint: pit.samples[Math.floor(pit.samples.length * 0.5)],
+    checkpoints,
+    branches: [],
+    bounds: { minX, maxX, minZ, maxZ, width: maxX - minX, height: maxZ - minZ },
+    sceneryBounds: {},
+    barriers: [],
+    obstacles: [],
+    sceneryObstacles: []
+  };
+
+  // Attach smooth, non-folding per-sample barrier offsets (1:1 synced between physics & 3D walls!)
+  attachBarrierOffsets(track.samples, true, track.wallOffset, track.halfWidth + track.curbWidth + 1.15);
+
+  if (Array.isArray(def.branches) && def.branches.length > 0) {
+    track.branches = buildTrackBranches(track, def.branches);
+    for (const br of track.branches) {
+      attachBarrierOffsets(br.samples, false, br.wallOffset, br.halfWidth + br.curbWidth + 1.0);
+      for (const p of br.samples) {
+        if (p.x < track.bounds.minX) track.bounds.minX = p.x;
+        if (p.x > track.bounds.maxX) track.bounds.maxX = p.x;
+        if (p.z < track.bounds.minZ) track.bounds.minZ = p.z;
+        if (p.z > track.bounds.maxZ) track.bounds.maxZ = p.z;
+      }
+    }
+    track.bounds.width = track.bounds.maxX - track.bounds.minX;
+    track.bounds.height = track.bounds.maxZ - track.bounds.minZ;
+  }
+
+  // Dynamic biome scenery anchors computed strictly outside track & pit bounds -> ZERO water/lake/quay road clips!
+  track.sceneryBounds = {
+    waterNorthZ: track.bounds.minZ - 18,
+    waterSouthZ: track.bounds.maxZ + 20,
+    waterEastX: track.bounds.maxX + 24,
+    westRidgeX: track.bounds.minX - 24,
+    oasisX: -75,
+    oasisZ: track.bounds.minZ - 48,
+    lakeX: track.bounds.minX - 72,
+    lakeZ: -18
+  };
+
+  populateTrackObstacles(track);
+  builtTrackCache.set(trackId, track);
+  return track;
+}
+
+/**
+ * Builds smooth 3D alternate routes ("Abzweigungen") anchored tangentially to the main track at startU -> endU
+ */
+function buildTrackBranches(track, branchDefs) {
+  const built = [];
+  for (const bd of branchDefs) {
+    const startS = bd.startU * track.totalLength;
+    const endS = bd.endU * track.totalLength;
+    const sStart = sampleTrackAtS(track, startS);
+    const sEnd = sampleTrackAtS(track, endS);
+    const sLeadInRef = sampleTrackAtS(track, startS + 20);
+    const sLeadOutRef = sampleTrackAtS(track, endS - 20);
+    const side = bd.side || -1;
+
+    // Tangential peel-off & merge-in guide points using the EXACT sloped main-track height 20u ahead/behind!
+    const leadIn = [
+      sStart.x + sStart.tx * 20 + sStart.nx * side * (track.halfWidth * 0.45),
+      sStart.z + sStart.tz * 20 + sStart.nz * side * (track.halfWidth * 0.45),
+      sLeadInRef.y
+    ];
+    const leadOut = [
+      sEnd.x - sEnd.tx * 20 + sEnd.nx * side * (track.halfWidth * 0.45),
+      sEnd.z - sEnd.tz * 20 + sEnd.nz * side * (track.halfWidth * 0.45),
+      sLeadOutRef.y
+    ];
+
+    const ctrlPts = [
+      [sStart.x, sStart.z, sStart.y],
+      leadIn,
+      ...bd.midPoints,
+      leadOut,
+      [sEnd.x, sEnd.z, sEnd.y]
+    ];
+
+    const { samples, totalLength } = sampleOpenSpline3D(ctrlPts, BRANCH_SAMPLE_COUNT);
+    const mainSpanU = ((bd.endU - bd.startU) + 1) % 1;
+    const mainSpanLen = mainSpanU * track.totalLength;
+
+    // Coplanar Y-junction lock: weld branch centerline AND left/right ribbon edges directly onto the
+    // exact sloped main-road elevation wherever the two roads overlap -> ZERO step, ZERO lip, ZERO drop!
+    const fullLockDist = track.halfWidth + bd.halfWidth + 0.8;
+    const blendOutDist = fullLockDist + 16.0;
+    const edgeFullLock = track.halfWidth + track.curbWidth + 0.6;
+    const edgeBlendOut = edgeFullLock + 12.0;
+
+    const matchMainYAt = (px, pz, fallbackY, fullR, blendR) => {
+      const mIdx = findNearestSampleIndex(track.samples, px, pz, -1);
+      const ms = track.samples[mIdx];
+      const dx = px - ms.x;
+      const dz = pz - ms.z;
+      const along = dx * ms.tx + dz * ms.tz;
+      const mExact = sampleTrackAtS(track, ms.s + along);
+      const dist = Math.hypot(px - mExact.x, pz - mExact.z);
+      if (dist >= blendR) return { y: fallbackY, dist };
+      const t = Math.max(0, Math.min(1, (dist - fullR) / (blendR - fullR)));
+      const w = 1 - t * t * (3 - 2 * t);
+      return { y: fallbackY * (1 - w) + mExact.y * w, dist };
+    };
+
+    for (let i = 0; i < samples.length; i++) {
+      const p = samples[i];
+      p.mainU = (bd.startU + p.u * mainSpanU) % 1;
+      const cMatch = matchMainYAt(p.x, p.z, p.y, fullLockDist, blendOutDist);
+      p.distToMain = cMatch.dist;
+      p.y = cMatch.y;
+
+      const lx = p.x - p.nx * bd.halfWidth;
+      const lz = p.z - p.nz * bd.halfWidth;
+      const rx = p.x + p.nx * bd.halfWidth;
+      const rz = p.z + p.nz * bd.halfWidth;
+      p.yLeft = matchMainYAt(lx, lz, p.y, edgeFullLock, edgeBlendOut).y;
+      p.yRight = matchMainYAt(rx, rz, p.y, edgeFullLock, edgeBlendOut).y;
+    }
+
+    // Recompute smooth branch slopes after Y-junction elevation welding
+    const segStep = totalLength / Math.max(1, samples.length - 1);
+    for (let i = 0; i < samples.length; i++) {
+      const prev = samples[Math.max(0, i - 1)];
+      const next = samples[Math.min(samples.length - 1, i + 1)];
+      const span = Math.max(1, Math.min(samples.length - 1, i + 1) - Math.max(0, i - 1)) * segStep;
+      samples[i].slope = (next.y - prev.y) / span;
+    }
+
+    // Find the clean divider island nose right where branch separates from main road
+    let forkNoseSample = samples[Math.floor(samples.length * 0.14)];
+    for (let i = 4; i < samples.length * 0.4; i++) {
+      if (samples[i].distToMain >= track.halfWidth + bd.halfWidth + 2.5) {
+        forkNoseSample = samples[i];
+        break;
+      }
+    }
+
+    built.push({
+      ...bd,
+      samples,
+      totalLength,
+      mainSpanLen,
+      lengthDelta: totalLength - mainSpanLen,
+      forkPoint: sStart,
+      mergePoint: sEnd,
+      forkNoseSample
+    });
+  }
+  return built;
+}
+
+export function sampleBranchAtS(branch, s) {
+  const clamped = Math.max(0, Math.min(branch.totalLength, s));
+  const count = branch.samples.length;
+  const f = (clamped / branch.totalLength) * (count - 1);
+  const i0 = Math.min(count - 2, Math.floor(f));
+  const i1 = i0 + 1;
+  const frac = f - i0;
+  const a = branch.samples[i0];
+  const b = branch.samples[i1];
+  const tx = a.tx + (b.tx - a.tx) * frac;
+  const tz = a.tz + (b.tz - a.tz) * frac;
+  const tLen = Math.hypot(tx, tz) || 1;
+  const utx = tx / tLen;
+  const utz = tz / tLen;
+  return {
+    x: a.x + (b.x - a.x) * frac,
+    y: a.y + (b.y - a.y) * frac,
+    z: a.z + (b.z - a.z) * frac,
+    tx: utx,
+    tz: utz,
+    nx: -utz,
+    nz: utx,
+    slope: a.slope + (b.slope - a.slope) * frac,
+    curvature: a.curvature + (b.curvature - a.curvature) * frac,
+    s: clamped,
+    u: clamped / branch.totalLength,
+    mainU: a.mainU + (b.mainU - a.mainU) * frac
+  };
+}
+
+export function queryBranch(branch, x, z) {
+  let bestIdx = 0;
+  let bestD2 = Infinity;
+  const pts = branch.samples;
+  for (let i = 0; i < pts.length; i++) {
+    const dx = x - pts[i].x;
+    const dz = z - pts[i].z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestIdx = i;
+    }
+  }
+  const s0 = pts[bestIdx];
+  const dx = x - s0.x;
+  const dz = z - s0.z;
+  const lateral = dx * s0.nx + dz * s0.nz;
+  return {
+    branch,
+    index: bestIdx,
+    sample: s0,
+    lateral,
+    absLat: Math.abs(lateral),
+    dist: Math.sqrt(bestD2)
+  };
+}
+
+function isNearTrackSamples(track, x, z, minClearance) {
+  const c2 = minClearance * minClearance;
+  for (let i = 0; i < track.samples.length; i += 4) {
+    const s = track.samples[i];
+    const dx = x - s.x;
+    const dz = z - s.z;
+    if (dx * dx + dz * dz < c2) return true;
+  }
+  return false;
+}
+
+function populateTrackObstacles(track) {
+  const obs = track.obstacles;
+
+  // 1. Solid Concrete Pit Wall separating main straight & F1 pit lane
+  const wallStart = track.pitSamples[20];
+  const wallEnd = track.pitSamples[track.pitSamples.length - 21];
+  const wallLen = Math.hypot(wallEnd.x - wallStart.x, wallEnd.z - wallStart.z);
+  const wallMidX = (wallStart.x + wallEnd.x) * 0.5;
+  const wallMidZ = (wallStart.z + wallEnd.z) * 0.5 + track.pitHalfWidth + 0.95;
+  track.pitWallSpec = { x: wallMidX, z: wallMidZ, len: wallLen, thickness: 0.9 };
+  obs.push({
+    type: 'box',
+    kind: 'pitwall',
+    x: wallMidX,
+    z: wallMidZ,
+    hx: wallLen * 0.5,
+    hz: 0.45,
+    rotY: 0
+  });
+
+  // Solid F1 Pit-Entry & Pit-Exit Bollards capping the ends of the Pit Wall
+  obs.push({ type: 'circle', kind: 'bollard', x: wallStart.x, z: wallMidZ, r: 0.72 });
+  obs.push({ type: 'circle', kind: 'bollard', x: wallEnd.x, z: wallMidZ, r: 0.72 });
+
+  // 2. 8 Solid Team Pit Garages (north wall of pit complex)
+  for (const box of track.pitBoxes) {
+    obs.push({
+      type: 'box',
+      kind: 'garage',
+      x: box.garageX,
+      z: box.garageZ,
+      hx: 7.6,
+      hz: 3.2,
+      rotY: 0
+    });
+  }
+
+  // 3. Solid Start/Finish North Tower & South Bollard
+  const s0 = track.samples[0];
+  const towerOffset = track.halfWidth + track.curbWidth + 2.4;
+  obs.push({
+    type: 'circle',
+    kind: 'tower',
+    x: s0.x - s0.nx * towerOffset,
+    z: s0.z - s0.nz * towerOffset,
+    r: 0.85
+  });
+  obs.push({
+    type: 'circle',
+    kind: 'bollard',
+    x: s0.x + s0.nx * towerOffset,
+    z: s0.z + s0.nz * towerOffset,
+    r: 0.75
+  });
+
+  // 4. Continuous Trackside Guardrail reference points
+  const n = track.samples.length;
+  const step = 4;
+  const pitMinX = track.pitSamples[0].x - 18;
+  const pitMaxX = track.pitSamples[track.pitSamples.length - 1].x + 18;
+  for (let i = 0; i < n; i += step) {
+    const s = track.samples[i];
+    for (const side of [-1, 1]) {
+      const dist = track.wallOffset + 0.55;
+      const bx = s.x + s.nx * side * dist;
+      const bz = s.z + s.nz * side * dist;
+      if (side === -1 && Math.abs(bz - track.pitCenterPoint.z) < 25 && bx > pitMinX && bx < pitMaxX) {
+        continue;
+      }
+      if (isNearTrackSamples(track, bx, bz, track.halfWidth + 2.5)) continue;
+      const rotY = Math.atan2(s.tx, s.tz);
+      const alt = ((i / step) | 0) % 2 === 0;
+      track.barriers.push({ x: bx, y: s.y, z: bz, rotY, slope: s.slope || 0, alt });
+    }
+  }
+}
+
+/**
+ * Continuous 3D landscape heightfield matching track elevation smoothly + sightline-capped southern foreground!
+ */
+export function getTerrainHeight(track, x, z) {
+  // Multi-deck Tokyo Drift Parking Garage sits on a flat urban foundation (zero terrain cutting through ramps!)
+  if (track.theme === 'garage') return -1.6;
+
+  const samples = track.samples;
+  const n = samples.length;
+  const flatRadius = track.wallOffset + 3.5;
+  let bestIdx = 0;
+  let bestD2 = Infinity;
+  for (let i = 0; i < n; i += 4) {
+    const dx = x - samples[i].x;
+    const dz = z - samples[i].z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestIdx = i;
+    }
+  }
+  for (let off = -4; off <= 4; off++) {
+    const idx = (bestIdx + off + n) % n;
+    const dx = x - samples[idx].x;
+    const dz = z - samples[idx].z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestIdx = idx;
+    }
+  }
+  let distTrack = Math.sqrt(bestD2);
+  let trackY = samples[bestIdx].y;
+
+  // Also conform terrain smoothly to every branching route ("Abzweigung")!
+  if (track.branches && track.branches.length > 0) {
+    for (const br of track.branches) {
+      let brD2 = Infinity;
+      let brY = trackY;
+      for (let i = 0; i < br.samples.length; i += 2) {
+        const bp = br.samples[i];
+        const dx = x - bp.x;
+        const dz = z - bp.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < brD2) {
+          brD2 = d2;
+          brY = bp.y;
+        }
+      }
+      const brDist = Math.sqrt(brD2);
+      if (brDist < distTrack) {
+        distTrack = brDist;
+        trackY = brY;
+      }
+    }
+  }
+
+  const pitZ = track.pitCenterPoint.z - 3;
+  const pitMinX = track.pitSamples[0].x - 10;
+  const pitMaxX = track.pitSamples[track.pitSamples.length - 1].x + 10;
+  const cxPit = Math.max(pitMinX, Math.min(pitMaxX, x));
+  const distPit = Math.hypot(x - cxPit, z - pitZ);
+
+  let hill =
+    Math.sin(x * 0.011 + z * 0.008) * 5.2 +
+    Math.cos(x * 0.019 - z * 0.014) * 3.4 +
+    Math.sin(x * 0.005) * Math.cos(z * 0.006) * 6.0;
+
+  const th = track.theme;
+  const sb = track.sceneryBounds || {};
+  const northRidgeZ = track.bounds.minZ - 14;
+  const southFlatZ = track.bounds.maxZ + 16;
+  if (th === 'classic' || th === 'eifel' || th === 'sakura' || th === 'brazil') {
+    if (z < northRidgeZ) hill += Math.min(38, (northRidgeZ - z) * 0.24);
+    if (z > southFlatZ) hill = Math.min(hill, -1.5);
+  } else if (th === 'park') {
+    hill *= 0.45;
+    if (z < northRidgeZ - 5) hill += Math.min(18, (northRidgeZ - 5 - z) * 0.12);
+    if (z > southFlatZ) hill = Math.min(hill, -1.0);
+  } else if (th === 'california') {
+    if (z < northRidgeZ + 4) hill += Math.min(36, (northRidgeZ + 4 - z) * 0.24);
+    if (z > southFlatZ) hill = Math.min(hill, -1.4);
+  } else if (th === 'harbor' || th === 'night') {
+    const wNorth = sb.waterNorthZ ?? -116;
+    const wSouth = sb.waterSouthZ ?? 240;
+    const wEast = sb.waterEastX ?? 240;
+    const wWest = sb.westRidgeX ?? -220;
+    if (track.harborSouth) {
+      if (z > wSouth || x > wEast) hill = -3.8;
+      else if (z < northRidgeZ) hill += Math.min(24, (northRidgeZ - z) * 0.18);
+      else hill *= 0.35;
+    } else {
+      if (z < wNorth || x > wEast) hill = -3.8;
+      else if (x < wWest) hill += Math.min(18, (wWest - x) * 0.12);
+      else hill *= 0.35;
+    }
+  } else if (th === 'garage') {
+    // Stepped flat urban concrete foundation beneath the parking structure (zero obstructing hills!)
+    hill = -1.6;
+  } else if (th === 'dune') {
+    const ox = sb.oasisX ?? -75;
+    const oz = sb.oasisZ ?? -168;
+    const oasisDist = Math.hypot(x - ox, z - oz);
+    if (oasisDist < 52) {
+      hill = -5.5 + (oasisDist / 52) * 3.0;
+    } else if (z < northRidgeZ - 6) {
+      hill += Math.min(30, (northRidgeZ - 6 - z) * 0.19);
+    }
+    if (z > southFlatZ + 8) hill = Math.min(hill, -1.2);
+  }
+
+  const blendWidth = 42;
+  let y;
+  if (distTrack <= flatRadius) {
+    y = trackY - 0.52;
+  } else {
+    const t = Math.min(1, (distTrack - flatRadius) / blendWidth);
+    const smooth = t * t * (3 - 2 * t);
+    y = (trackY - 0.52) * (1 - smooth) + hill * smooth;
+  }
+
+  if (distPit < 34) {
+    const pt = Math.max(0, Math.min(1, (distPit - 15) / 19));
+    const ps = pt * pt * (3 - 2 * pt);
+    y = -0.52 * (1 - ps) + y * ps;
+  }
+
+  // Strict 3D camera sightline cap: southern foreground NEVER rises in front of main track OR any branch!
+  for (let i = 0; i < n; i += 8) {
+    const s = samples[i];
+    const dz = z - s.z;
+    if (dz > 4 && dz < 75 && Math.abs(x - s.x) < 28) {
+      const maxSafeY = s.y - 0.65 + dz * 0.22;
+      if (y > maxSafeY) y = maxSafeY;
+    }
+  }
+  if (track.branches && track.branches.length > 0) {
+    for (const br of track.branches) {
+      for (let i = 0; i < br.samples.length; i += 4) {
+        const s = br.samples[i];
+        const dz = z - s.z;
+        if (dz > 4 && dz < 75 && Math.abs(x - s.x) < 24) {
+          const maxSafeY = s.y - 0.65 + dz * 0.22;
+          if (y > maxSafeY) y = maxSafeY;
+        }
+      }
+    }
+  }
+
+  return y;
+}
+
+export function findNearestSampleIndex(samples, x, z, hintIndex = -1, window = 34) {
+  const n = samples.length;
+  let bestIdx = 0;
+  let bestD2 = Infinity;
+
+  if (hintIndex >= 0 && hintIndex < n) {
+    for (let offset = -window; offset <= window; offset++) {
+      const idx = (hintIndex + offset + n) % n;
+      const dx = x - samples[idx].x;
+      const dz = z - samples[idx].z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestIdx = idx;
+      }
+    }
+    if (bestD2 < 28 * 28) {
+      return bestIdx;
+    }
+  }
+
+  for (let i = 0; i < n; i++) {
+    const dx = x - samples[i].x;
+    const dz = z - samples[i].z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+export function sampleTrackAtS(track, s) {
+  const len = track.totalLength;
+  const wrapped = ((s % len) + len) % len;
+  const f = (wrapped / len) * track.sampleCount;
+  const i0 = Math.floor(f) % track.sampleCount;
+  const i1 = (i0 + 1) % track.sampleCount;
+  const frac = f - Math.floor(f);
+  const a = track.samples[i0];
+  const b = track.samples[i1];
+  const tx = a.tx + (b.tx - a.tx) * frac;
+  const tz = a.tz + (b.tz - a.tz) * frac;
+  const tLen = Math.hypot(tx, tz) || 1;
+  const utx = tx / tLen;
+  const utz = tz / tLen;
+  return {
+    x: a.x + (b.x - a.x) * frac,
+    y: a.y + (b.y - a.y) * frac,
+    z: a.z + (b.z - a.z) * frac,
+    tx: utx,
+    tz: utz,
+    nx: -utz,
+    nz: utx,
+    slope: a.slope + (b.slope - a.slope) * frac,
+    curvature: a.curvature + (b.curvature - a.curvature) * frac,
+    s: wrapped,
+    u: wrapped / len
+  };
+}
+
+export function samplePitAtS(track, pitS) {
+  const clamped = Math.max(0, Math.min(track.pitLength, pitS));
+  const count = track.pitSamples.length;
+  const f = (clamped / track.pitLength) * (count - 1);
+  const i0 = Math.min(count - 2, Math.floor(f));
+  const i1 = i0 + 1;
+  const frac = f - i0;
+  const a = track.pitSamples[i0];
+  const b = track.pitSamples[i1];
+  const tx = a.tx + (b.tx - a.tx) * frac;
+  const tz = a.tz + (b.tz - a.tz) * frac;
+  const tLen = Math.hypot(tx, tz) || 1;
+  return {
+    x: a.x + (b.x - a.x) * frac,
+    z: a.z + (b.z - a.z) * frac,
+    tx: tx / tLen,
+    tz: tz / tLen,
+    nx: -(tz / tLen),
+    nz: tx / tLen,
+    s: clamped,
+    u: clamped / track.pitLength
+  };
+}
+
+export function queryPitLane(track, x, z) {
+  let bestIdx = 0;
+  let bestD2 = Infinity;
+  const pts = track.pitSamples;
+  for (let i = 0; i < pts.length; i++) {
+    const dx = x - pts[i].x;
+    const dz = z - pts[i].z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      bestIdx = i;
+    }
+  }
+  const p = pts[bestIdx];
+  return {
+    dist: Math.sqrt(bestD2),
+    sample: p,
+    index: bestIdx
+  };
+}
+
+/**
+ * Exact 3D triangle height of a rendered quad-ribbon (identical vertices to createRibbonGeometry in renderer.js!)
+ * -> Matches the GPU asphalt/curb triangles to 0.000m even on steep curved climbs, hairpins & spiral ramps!
+ */
+function sampleRibbonMeshY(samples, closed, centerIdx, leftOff, rightOff, yOff, x, z) {
+  const n = samples.length;
+  const segCount = closed ? n : n - 1;
+  let bestY = -Infinity;
+
+  const evalTri = (ax, ay, az, bx, by, bz, cx, cy, cz) => {
+    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(d) < 1e-8) return;
+    const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
+    if (l1 < -0.002) return;
+    const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+    if (l2 < -0.002) return;
+    const l3 = 1 - l1 - l2;
+    if (l3 < -0.002) return;
+    const y = l1 * ay + l2 * by + l3 * cy;
+    if (y > bestY) bestY = y;
+  };
+
+  const clampOffsets = (s) => {
+    let lo = leftOff;
+    let ro = rightOff;
+    const k = s.smoothCurvature ?? s.curvature ?? 0;
+    if (Math.abs(k) > 0.002) {
+      const maxInner = 0.72 / Math.abs(k);
+      if (k > 0 && ro > maxInner) ro = Math.max(lo + 0.25, maxInner);
+      if (k < 0 && lo < -maxInner) lo = Math.min(ro - 0.25, -maxInner);
+    }
+    return [lo, ro];
+  };
+
+  for (let off = -3; off <= 2; off++) {
+    let i = centerIdx + off;
+    if (closed) {
+      i = ((i % n) + n) % n;
+    } else if (i < 0 || i >= segCount) {
+      continue;
+    }
+    const iNext = (i + 1) % n;
+    const s0 = samples[i];
+    const s1 = samples[iNext];
+    const [lo0, ro0] = clampOffsets(s0);
+    const [lo1, ro1] = clampOffsets(s1);
+    const e0L = (s0.yLeft ?? s0.y ?? 0) + yOff;
+    const e0R = (s0.yRight ?? s0.y ?? 0) + yOff;
+    const e1L = (s1.yLeft ?? s1.y ?? 0) + yOff;
+    const e1R = (s1.yRight ?? s1.y ?? 0) + yOff;
+
+    const ax = s0.x + s0.nx * lo0, az = s0.z + s0.nz * lo0;
+    const bx = s0.x + s0.nx * ro0, bz = s0.z + s0.nz * ro0;
+    const cx = s1.x + s1.nx * lo1, cz = s1.z + s1.nz * lo1;
+    const dx = s1.x + s1.nx * ro1, dz = s1.z + s1.nz * ro1;
+
+    evalTri(ax, e0L, az, bx, e0R, bz, cx, e1L, cz);
+    evalTri(bx, e0R, bz, dx, e1R, dz, cx, e1L, cz);
+  }
+
+  return bestY > -1e8 ? bestY : null;
+}
+
+export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) {
+  const idx = findNearestSampleIndex(track.samples, x, z, hintIndex, fastWindow);
+  const s0 = track.samples[idx];
+  const dx = x - s0.x;
+  const dz = z - s0.z;
+  const lateral = dx * s0.nx + dz * s0.nz;
+  const absLat = Math.abs(lateral);
+  const along = dx * s0.tx + dz * s0.tz;
+  const exactMainS = ((s0.s + along) % track.totalLength + track.totalLength) % track.totalLength;
+  const exactMainPt = sampleTrackAtS(track, exactMainS);
+
+  // Exact rendered ribbon height at (x, z) matching createRibbonGeometry to 0.000m on curved slopes & Y-junctions!
+  const mainMeshAsphY =
+    absLat <= track.halfWidth + 0.8
+      ? sampleRibbonMeshY(track.samples, true, idx, -track.halfWidth, track.halfWidth, 0.05, x, z)
+      : null;
+  const mainMeshCurbY =
+    mainMeshAsphY === null && absLat <= track.halfWidth + track.curbWidth + 0.8
+      ? Math.max(
+          sampleRibbonMeshY(track.samples, true, idx, -(track.halfWidth + track.curbWidth), -track.halfWidth + 0.15, 0.025, x, z) ?? -Infinity,
+          sampleRibbonMeshY(track.samples, true, idx, track.halfWidth - 0.15, track.halfWidth + track.curbWidth, 0.025, x, z) ?? -Infinity
+        )
+      : -Infinity;
+  const highestMainMeshY = Math.max(mainMeshAsphY ?? -Infinity, mainMeshCurbY);
+  const mainExactRoadY = mainMeshAsphY !== null ? mainMeshAsphY : exactMainPt.y + 0.05;
+  const mainExactCurbY = mainMeshCurbY > -1e8 ? mainMeshCurbY : exactMainPt.y + 0.025;
+
+  const pitInBox =
+    x > track.pitSamples[0].x - 16 &&
+    x < track.pitSamples[track.pitSamples.length - 1].x + 16 &&
+    Math.abs(z - track.pitCenterPoint.z) < 28;
+  const pitInfo = pitInBox ? queryPitLane(track, x, z) : { dist: 999, sample: track.pitSamples[0], index: 0 };
+  const onPitRoad = pitInfo.dist <= track.pitHalfWidth + track.pitApronWidth * 0.65;
+
+  const inPitCorridorX = x > track.pitSamples[0].x - 14 && x < track.pitSamples[track.pitSamples.length - 1].x + 14;
+  const sideWallOff = lateral >= 0 ? (s0.wallOffPos ?? track.wallOffset) : (s0.wallOffNeg ?? track.wallOffset);
+  const mainWallLimit =
+    lateral < 0 && inPitCorridorX
+      ? Math.max(sideWallOff - 1.35, Math.abs(track.samples[0].z - (track.pitCenterPoint.z - 10)))
+      : sideWallOff - 1.35;
+
+  // Check if car is driving on one of this circuit's alternate branching routes ("Abzweigungen")!
+  let activeBranch = null;
+  let branchQuery = null;
+  let inAnyBranchCorridor = false;
+  let highestBranchMeshY = -Infinity;
+
+  if (!onPitRoad && track.branches && track.branches.length > 0) {
+    let bestBranchMargin = absLat - track.halfWidth;
+    for (const br of track.branches) {
+      const bq = queryBranch(br, x, z);
+      const bSideOff = bq.lateral >= 0 ? (bq.sample.wallOffPos ?? br.wallOffset) : (bq.sample.wallOffNeg ?? br.wallOffset);
+      const bWallLim = bSideOff - 1.35;
+      const withinEndCaps = bq.dist <= br.wallOffset + 2.5;
+      if (withinEndCaps && bq.absLat <= bWallLim) {
+        inAnyBranchCorridor = true;
+      }
+      if (withinEndCaps && bq.absLat <= br.halfWidth + br.curbWidth + 0.35) {
+        const bmY = sampleRibbonMeshY(br.samples, false, bq.index, -br.halfWidth, br.halfWidth, 0.042, x, z);
+        if (bmY !== null && bmY > highestBranchMeshY) highestBranchMeshY = bmY;
+      }
+      const bMargin = bq.absLat - br.halfWidth;
+      if (withinEndCaps && bq.index >= 2 && bq.index <= br.samples.length - 3 && bMargin < bestBranchMargin) {
+        bestBranchMargin = bMargin;
+        activeBranch = br;
+        branchQuery = bq;
+      }
+    }
+  }
+
+  const computeOffroadSurface = (sample, lat) => {
+    if (track.theme === 'classic' || track.theme === 'eifel' || track.theme === 'park' || track.theme === 'sakura' || track.theme === 'brazil') {
+      const isOutsideCorner = Math.abs(sample.curvature) > 0.011 && lat * sample.curvature < 0;
+      return isOutsideCorner ? 'gravel' : 'grass';
+    }
+    if (track.theme === 'dune' || track.theme === 'california') return 'sand';
+    return 'curb';
+  };
+
+  let surface = 'asphalt';
+  let activeSample = exactMainPt;
+  let activeLateral = lateral;
+  let surfaceY = mainExactRoadY;
+  let wallHit = false;
+  let wallPenetration = 0;
+  let wallNx = 0;
+  let wallNz = 0;
+
+  // Smooth continuous offroad height (ZERO cliffs between main road, gravel, barrier walls, or branching routes!)
+  const smoothOffroadBetweenMainAndBranch = (mainY, brY, dMainEdge, dBrEdge) => {
+    const dm = Math.max(0.01, dMainEdge);
+    const db = Math.max(0.01, dBrEdge);
+    const wBr = dm / (dm + db);
+    const blended = mainY * (1 - wBr) + brY * wBr - 0.02;
+    return Math.max(blended, getTerrainHeight(track, x, z));
+  };
+
+  if (onPitRoad) {
+    surface = 'pit';
+    surfaceY = absLat <= track.halfWidth ? Math.max(0.045, mainExactRoadY) : 0.045;
+  } else if (activeBranch && branchQuery) {
+    const bq = branchQuery;
+    const bAlong = (x - bq.sample.x) * bq.sample.tx + (z - bq.sample.z) * bq.sample.tz;
+    const exactBrPt = sampleBranchAtS(activeBranch, bq.sample.s + bAlong);
+    const brMeshY = sampleRibbonMeshY(activeBranch.samples, false, bq.index, -activeBranch.halfWidth, activeBranch.halfWidth, 0.042, x, z);
+    const brExactY = brMeshY !== null ? brMeshY : exactBrPt.y + 0.042;
+    activeSample = {
+      ...exactBrPt,
+      u: exactBrPt.mainU,
+      s: exactBrPt.mainU * track.totalLength
+    };
+    activeLateral = bq.lateral;
+
+    if (bq.absLat <= activeBranch.halfWidth || absLat <= track.halfWidth) {
+      surface = 'asphalt';
+      // At Y-junction mouths where both roads/curbs overlap, sit cleanly on the exact highest rendered mesh!
+      surfaceY = Math.max(brExactY, highestMainMeshY, absLat <= track.halfWidth + 0.4 ? mainExactRoadY : -Infinity);
+    } else if (bq.absLat <= activeBranch.halfWidth + activeBranch.curbWidth) {
+      surface = 'curb';
+      surfaceY = Math.max(exactBrPt.y + 0.025, highestMainMeshY);
+    } else {
+      surface = computeOffroadSurface(exactBrPt, bq.lateral);
+      const dMainEdge = absLat - (track.halfWidth + track.curbWidth);
+      const dBrEdge = bq.absLat - (activeBranch.halfWidth + activeBranch.curbWidth);
+      const offY =
+        absLat < mainWallLimit + 8
+          ? smoothOffroadBetweenMainAndBranch(exactMainPt.y, exactBrPt.y, dMainEdge, dBrEdge)
+          : Math.max(exactBrPt.y - 0.02, getTerrainHeight(track, x, z));
+      surfaceY = Math.max(offY, highestMainMeshY);
+    }
+
+    // ONLY hit branch wall if car is outside BOTH branch corridor AND main corridor -> ZERO invisible walls at forks!
+    const bSideOff = bq.lateral >= 0 ? (bq.sample.wallOffPos ?? activeBranch.wallOffset) : (bq.sample.wallOffNeg ?? activeBranch.wallOffset);
+    const bWallLim = bSideOff - 1.35;
+    if (bq.absLat > bWallLim && absLat > mainWallLimit) {
+      wallHit = true;
+      wallPenetration = bq.absLat - bWallLim;
+      const sign = bq.lateral >= 0 ? -1 : 1;
+      wallNx = bq.sample.nx * sign;
+      wallNz = bq.sample.nz * sign;
+    }
+  } else {
+    if (absLat <= track.halfWidth) {
+      surface = 'asphalt';
+      surfaceY = Math.max(mainExactRoadY, highestBranchMeshY);
+    } else if (absLat <= track.halfWidth + track.curbWidth) {
+      surface = 'curb';
+      surfaceY = Math.max(mainExactCurbY, highestBranchMeshY);
+    } else {
+      surface = computeOffroadSurface(exactMainPt, lateral);
+      let offY = Math.max(exactMainPt.y - 0.02, getTerrainHeight(track, x, z));
+      // If standing on grass between main road & a nearby branch, smoothly blend their heights!
+      if (track.branches && track.branches.length > 0) {
+        const dMainEdge = absLat - (track.halfWidth + track.curbWidth);
+        for (const br of track.branches) {
+          const bq = queryBranch(br, x, z);
+          if (bq.dist <= br.wallOffset + 8 && bq.index >= 2 && bq.index <= br.samples.length - 3) {
+            const bAlong = (x - bq.sample.x) * bq.sample.tx + (z - bq.sample.z) * bq.sample.tz;
+            const bPt = sampleBranchAtS(br, bq.sample.s + bAlong);
+            const dBrEdge = bq.absLat - (br.halfWidth + br.curbWidth);
+            offY = smoothOffroadBetweenMainAndBranch(exactMainPt.y, bPt.y, dMainEdge, dBrEdge);
+            break;
+          }
+        }
+      }
+      surfaceY = Math.max(offY, highestBranchMeshY);
+    }
+
+    // ONLY hit main wall if NOT inside any branching road corridor -> seamless entry/exit at every Y-junction!
+    if (absLat > mainWallLimit && !inAnyBranchCorridor) {
+      wallHit = true;
+      wallPenetration = absLat - mainWallLimit;
+      const sign = lateral >= 0 ? -1 : 1;
+      wallNx = s0.nx * sign;
+      wallNz = s0.nz * sign;
+    }
+  }
+
+  return {
+    index: idx,
+    sample: activeSample,
+    mainSample: exactMainPt,
+    lateral: activeLateral,
+    surface,
+    surfaceY,
+    onPitRoad,
+    pitInfo,
+    onBranch: !!activeBranch,
+    branch: activeBranch,
+    branchQuery,
+    wallHit,
+    wallPenetration,
+    wallNx,
+    wallNz
+  };
+}
+
+/**
+ * Exact continuous 3D road/ground elevation right beneath a wheel or wing point (x, z)
+ * -> Matches actual rendered 3D road triangles to 0.000m with ZERO lag sink!
+ */
+export function getExactSurfaceY(track, x, z, hintIndex = -1) {
+  const q = queryTrackSurface(track, x, z, hintIndex, 10);
+  return q.surfaceY;
+}
+
+export function getStartingGrid(track, count = 8) {
+  const slots = [];
+  const rowSpacing = 10.4;
+  const staggerOffset = 3.8;
+  const lateralOffset = Math.min(3.4, track.halfWidth * 0.45);
+
+  for (let i = 0; i < count; i++) {
+    const row = Math.floor(i / 2);
+    const isRight = i % 2 === 1;
+    const backDist = 11 + row * rowSpacing + (isRight ? staggerOffset : 0);
+    const pt = sampleTrackAtS(track, track.totalLength - backDist);
+    const lat = isRight ? lateralOffset : -lateralOffset;
+    slots.push({
+      x: pt.x + pt.nx * lat,
+      y: (pt.y || 0) + 0.05,
+      z: pt.z + pt.nz * lat,
+      heading: Math.atan2(pt.tx, pt.tz),
+      lateral: lat,
+      s: pt.s
+    });
+  }
+  return slots;
+}

@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="APEX GP">
+  <meta name="theme-color" content="#0b101b">
+  <title>APEX MINI GP</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
+  <link rel="stylesheet" href="./css/style.css?v=29">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js",
+        "./js/config.js": "./js/config.js?v=29",
+        "./js/tracks.js": "./js/tracks.js?v=29",
+        "./js/physics.js": "./js/physics.js?v=29",
+        "./js/ai.js": "./js/ai.js?v=29",
+        "./js/ghost.js": "./js/ghost.js?v=29",
+        "./js/renderer.js": "./js/renderer.js?v=29",
+        "./js/audio.js": "./js/audio.js?v=29",
+        "./js/championship.js": "./js/championship.js?v=29",
+        "./js/ui.js": "./js/ui.js?v=29",
+        "./js/main.js": "./js/main.js?v=29"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- WebGL Canvas Container -->
+  <div id="game-container"></div>
+
+  <!-- Portrait Orientation Warning Overlay (Touch Phones Only) -->
+  <div id="portrait-overlay" class="overlay portrait-overlay" aria-live="polite">
+    <div class="portrait-card">
+      <div class="rotate-icon">📱↻</div>
+      <h2>Querformat aktivieren</h2>
+      <p>Drehe dein iPhone ins Querformat für volle Streckenübersicht &amp; 60 FPS Touch-Steuerung.</p>
+    </div>
+  </div>
+
+  <!-- Main Menu Overlay -->
+  <div id="menu-overlay" class="overlay menu-overlay">
+    <div class="menu-shell">
+      <header class="menu-header">
+        <div class="brand">
+          <span class="brand-mark"></span>
+          <h1>APEX <span>MINI GP</span></h1>
+        </div>
+
+        <nav class="menu-nav" id="menu-nav" aria-label="Menü">
+          <button type="button" class="menu-nav-btn active" data-menutab="race">Rennen</button>
+          <button type="button" class="menu-nav-btn" data-menutab="settings">Optionen</button>
+        </nav>
+
+        <div class="header-right">
+          <div class="money-pill" title="Dein Preisgeld"><b id="menu-money">$0</b></div>
+          <div class="trophy-bar" id="menu-trophies" title="Pokale">
+            <span class="trophy gold">🏆 <b id="stat-gold">0</b></span>
+            <span class="trophy silver">🥈 <b id="stat-silver">0</b></span>
+            <span class="trophy bronze">🥉 <b id="stat-bronze">0</b></span>
+          </div>
+          <button id="btn-install-app" class="btn btn-install hidden" type="button" title="Als Vollbild-App installieren">📲 App</button>
+          <button id="btn-open-garage" class="btn btn-garage" type="button">🔧 Garage</button>
+        </div>
+      </header>
+
+      <!-- TAB 1: CLEAN HOME (CHAMPIONSHIP + TRACKS) -->
+      <div id="menu-tab-race" class="menu-stage">
+        <div class="champ-row">
+          <button id="btn-championship" class="btn btn-hero-primary" type="button">
+            <div class="hero-text">
+              <span class="hero-kicker">SAISON</span>
+              <span class="btn-title">Weltmeisterschaft</span>
+              <span class="btn-sub" id="champ-sub">16 GP · 10 Rd · 2× Pokal-Bonus</span>
+            </div>
+            <span class="hero-arrow">→</span>
+          </button>
+          <button id="btn-mini-championship" class="btn btn-hero-secondary" type="button">
+            <div class="hero-text">
+              <span class="hero-kicker">KURZ-TOUR</span>
+              <span class="btn-title">Mini-WM (4 GP)</span>
+              <span class="btn-sub" id="mini-champ-sub">Spa, Monaco, Interlagos &amp; Nürburgring</span>
+            </div>
+            <span class="hero-arrow">→</span>
+          </button>
+        </div>
+
+        <section class="menu-panel tracks-panel">
+          <div class="track-filter-row">
+            <div class="mode-switch-pills" id="track-mode-switch">
+              <button type="button" class="mode-pill active" data-playmode="race">Einzelrennen</button>
+              <button type="button" class="mode-pill" data-playmode="timetrial">⏱️ Zeitfahren</button>
+            </div>
+            <div class="track-filters" id="track-filters">
+              <button type="button" class="filter-pill active" data-filter="all">Alle</button>
+              <button type="button" class="filter-pill" data-filter="classic">F1-Kurse</button>
+              <button type="button" class="filter-pill" data-filter="branches">Abzweigungen</button>
+            </div>
+          </div>
+          <div class="track-picker" id="track-picker"></div>
+        </section>
+
+        <button id="btn-quick-settings" class="quick-setup-bar" type="button">
+          <span class="quick-setup-summary" id="quick-setup-summary">10 Rd · Mittel · 🔴 Weich · 🌧️ Wetter</span>
+          <span class="quick-setup-action">⚙️ Optionen →</span>
+        </button>
+      </div>
+
+      <!-- TAB 2: CLEAN RACE OPTIONS -->
+      <div id="menu-tab-settings" class="menu-stage hidden">
+        <section class="menu-panel settings-clean-panel">
+          <div class="settings-clean-grid">
+            <div class="settings-col">
+              <div class="settings-col-title">Renn-Setup</div>
+
+              <div class="seg-group">
+                <span class="seg-label">Rennlänge</span>
+                <div class="seg-buttons" id="seg-laps">
+                  <button type="button" class="seg-btn" data-laps="5">5 Rd</button>
+                  <button type="button" class="seg-btn active" data-laps="10">10 Rd</button>
+                  <button type="button" class="seg-btn" data-laps="15">15 Rd</button>
+                </div>
+              </div>
+
+              <div class="seg-group">
+                <span class="seg-label">KI-Tempo</span>
+                <div class="seg-buttons" id="seg-diff">
+                  <button type="button" class="seg-btn" data-diff="easy">Leicht</button>
+                  <button type="button" class="seg-btn active" data-diff="medium">Mittel</button>
+                  <button type="button" class="seg-btn" data-diff="pro">Profi</button>
+                </div>
+              </div>
+
+              <div class="seg-group">
+                <span class="seg-label">Start-Reifen</span>
+                <div class="seg-buttons" id="seg-compound">
+                  <button type="button" class="seg-btn active" data-compound="soft">🔴 Weich</button>
+                  <button type="button" class="seg-btn" data-compound="hard">⚪ Hart</button>
+                  <button type="button" class="seg-btn" data-compound="wet">🔵 Regen</button>
+                </div>
+              </div>
+
+              <div class="controls-card">
+                <div class="settings-col-title">Steuerung</div>
+                <span><b>Mac:</b> WASD / Pfeile · <b>Leertaste</b> Boost (DRS) · <b>Shift</b> Drift · <b>P</b> Pause</span>
+                <span><b>iPhone:</b> Links Lenken · Rechts Gas, Bremse, Boost &amp; Drift</span>
+              </div>
+            </div>
+
+            <div class="settings-col">
+              <div class="settings-col-title">Regeln &amp; Assistenz</div>
+              <div class="toggle-list">
+                <button id="toggle-qualifying" class="toggle-row" type="button">
+                  <div class="toggle-info">
+                    <span class="toggle-name">1-Runden-Qualifying</span>
+                    <span class="toggle-desc">Fliegende Runde für die Startaufstellung</span>
+                  </div>
+                  <span class="toggle-pill" id="pill-qualifying">AUS</span>
+                </button>
+
+                <button id="toggle-weather" class="toggle-row active" type="button">
+                  <div class="toggle-info">
+                    <span class="toggle-name">Dynamisches Wetter</span>
+                    <span class="toggle-desc">Regenschauer mit 1-Runde-Funkwarnung</span>
+                  </div>
+                  <span class="toggle-pill" id="pill-weather">AN</span>
+                </button>
+
+                <button id="toggle-driftmode" class="toggle-row" type="button">
+                  <div class="toggle-info">
+                    <span class="toggle-name">Drift-Modus</span>
+                    <span class="toggle-desc">Automatisches Power-Sliden in Kurven</span>
+                  </div>
+                  <span class="toggle-pill" id="pill-driftmode">GRIP</span>
+                </button>
+
+                <button id="toggle-pitstops" class="toggle-row active" type="button">
+                  <div class="toggle-info">
+                    <span class="toggle-name">Boxenstopps &amp; Verschleiß</span>
+                    <span class="toggle-desc">Reifenabrieb, Sprit &amp; F1-Crew</span>
+                  </div>
+                  <span class="toggle-pill" id="pill-pitstops">AN</span>
+                </button>
+
+                <button id="toggle-autogas" class="toggle-row" type="button">
+                  <div class="toggle-info">
+                    <span class="toggle-name">Auto-Gas</span>
+                    <span class="toggle-desc">Automatisches Vollgas fürs iPhone</span>
+                  </div>
+                  <span class="toggle-pill" id="pill-autogas">AUS</span>
+                </button>
+
+                <button id="toggle-sound" class="toggle-row active" type="button">
+                  <div class="toggle-info">
+                    <span class="toggle-name">Sound &amp; Motorkulisse</span>
+                    <span class="toggle-desc">F1-Hybrid, Doppler &amp; Boxenfunk</span>
+                  </div>
+                  <span class="toggle-pill" id="pill-sound">AN</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-clean-footer">
+            <button id="btn-settings-done" class="btn btn-secondary btn-sm" type="button">← Zurück zu Strecken</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-Game HUD -->
+  <div id="hud" class="hud hidden">
+    <!-- Top Left: Race Info -->
+    <div class="hud-top-left">
+      <div class="hud-pill pos-pill">
+        <span class="hud-label">POS</span>
+        <span class="hud-val" id="hud-pos">P1<small>/8</small></span>
+      </div>
+      <div class="hud-pill lap-pill">
+        <span class="hud-label">RUNDE</span>
+        <span class="hud-val" id="hud-lap">1<small>/10</small></span>
+      </div>
+      <div class="hud-pill stop-pill" id="hud-stop-pill">
+        <span class="hud-label">STOPS</span>
+        <span class="hud-val" id="hud-stops">0</span>
+      </div>
+      <div class="hud-pill time-pill">
+        <span class="hud-label" id="hud-track-short">🇧🇪 SPA</span>
+        <span class="hud-time" id="hud-laptime">0:00.00</span>
+        <span class="hud-best" id="hud-gap">START</span>
+      </div>
+      <div class="hud-pill status-pill hidden" id="hud-weather-pill">
+        <span class="hud-label">WETTER</span>
+        <span class="hud-status-val" id="hud-weather-val">☀️ TROCKEN</span>
+      </div>
+      <div class="hud-pill status-pill damage-pill hidden" id="hud-damage-pill">
+        <span class="hud-label">SCHADEN</span>
+        <span class="hud-status-val" id="hud-damage-val">🔧 0%</span>
+      </div>
+    </div>
+
+    <!-- Top Center: Start Lights, Launch Control Bar & Team Radio Banners -->
+    <div class="hud-top-center">
+      <div id="start-lights" class="start-lights hidden">
+        <div class="light-dot" data-light="0"></div>
+        <div class="light-dot" data-light="1"></div>
+        <div class="light-dot" data-light="2"></div>
+        <div class="light-dot" data-light="3"></div>
+        <div class="light-dot" data-light="4"></div>
+      </div>
+      <div id="launch-bar-wrap" class="launch-bar-wrap hidden">
+        <span class="launch-label">🚀 LAUNCH CONTROL · GAS IM GRÜNEN!</span>
+        <div class="launch-track">
+          <div class="launch-zone"></div>
+          <div class="launch-needle" id="launch-needle"></div>
+        </div>
+      </div>
+      <div id="race-banner" class="race-banner hidden"></div>
+    </div>
+
+    <!-- Top Right: Controls + Mini-Map -->
+    <div class="hud-top-right">
+      <div class="hud-actions">
+        <button id="btn-hud-mute" class="icon-btn" type="button" aria-label="Ton an/aus">🔊</button>
+        <button id="btn-hud-pause" class="icon-btn" type="button" aria-label="Pause">⏸</button>
+      </div>
+      <div class="minimap-wrap">
+        <canvas id="minimap-canvas" width="144" height="104"></canvas>
+      </div>
+    </div>
+
+    <!-- Floating World-Space Pit Progress Ring -->
+    <div id="pit-ring-overlay" class="pit-ring-overlay hidden">
+      <svg viewBox="0 0 88 88" class="pit-svg">
+        <circle cx="44" cy="44" r="36" class="pit-bg"/>
+        <circle cx="44" cy="44" r="36" class="pit-fg" id="pit-ring-arc"/>
+      </svg>
+      <div class="pit-ring-text">
+        <span class="pit-ring-title">APEX BOX</span>
+        <span class="pit-ring-pct" id="pit-ring-pct">0%</span>
+      </div>
+    </div>
+
+    <!-- In-Pit Quick Tire Compound Picker (appears automatically on Pit Entry & Service!) -->
+    <div id="pit-compound-picker" class="pit-compound-picker hidden">
+      <span class="pit-comp-title">🛞 REIFENWAHL IN DER BOX</span>
+      <div class="pit-comp-btns" id="pit-comp-btns">
+        <button type="button" class="pit-comp-btn" data-pitcomp="soft">🔴 WEICH</button>
+        <button type="button" class="pit-comp-btn" data-pitcomp="hard">⚪ HART</button>
+        <button type="button" class="pit-comp-btn" data-pitcomp="wet">🔵 REGEN</button>
+      </div>
+    </div>
+
+    <!-- Bottom Center: Telemetry (Tires, Fuel, Speed, DRS Boost & Pit Alerts) -->
+    <div class="hud-bottom-center">
+      <div class="status-badges">
+        <div id="hud-drift-badge" class="drift-badge hidden">🔥 DRIFT</div>
+        <div id="hud-pit-alert" class="pit-alert hidden">BOX!</div>
+      </div>
+      <div class="telemetry-bar" id="telemetry-bar">
+        <div class="gauge-group" id="gauge-tires-wrap">
+          <div class="gauge-head">
+            <span><b class="comp-tag" id="hud-comp-tag">S</b> REIFEN <i id="hud-tire-burn"></i></span>
+            <span id="hud-tire-pct">100%</span>
+          </div>
+          <div class="gauge-track">
+            <div class="gauge-fill tire-fill" id="hud-tire-bar"></div>
+          </div>
+        </div>
+
+        <div class="speed-box">
+          <span class="speed-num" id="hud-speed">0</span>
+          <span class="speed-unit">KM/H</span>
+        </div>
+
+        <div class="gauge-group" id="gauge-fuel-wrap">
+          <div class="gauge-head">
+            <span>BENZIN <i id="hud-fuel-burn"></i></span>
+            <span id="hud-fuel-pct">100%</span>
+          </div>
+          <div class="gauge-track">
+            <div class="gauge-fill fuel-fill" id="hud-fuel-bar"></div>
+          </div>
+        </div>
+
+        <div class="gauge-group drs-gauge" id="gauge-drs-wrap">
+          <div class="gauge-head">
+            <span>⚡ BOOST</span>
+            <span id="hud-drs-pct">0%</span>
+          </div>
+          <div class="gauge-track">
+            <div class="gauge-fill drs-fill" id="hud-drs-bar" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Touch Controls (iPhone / Touch devices only) -->
+    <div id="touch-controls" class="touch-controls">
+      <div class="touch-left" id="touch-steer-pad">
+        <div class="touch-btn steer-btn" id="touch-left-btn">◀</div>
+        <div class="touch-btn steer-btn" id="touch-right-btn">▶</div>
+      </div>
+      <div class="touch-right touch-right-grid">
+        <div class="touch-btn boost-btn" id="touch-boost-btn">
+          <span>⚡ BOOST</span>
+          <small id="touch-boost-sub">DRS</small>
+        </div>
+        <div class="touch-btn drift-btn" id="touch-drift-btn">
+          <span>DRIFT</span>
+          <small>SLIDE</small>
+        </div>
+        <div class="touch-btn brake-btn" id="touch-brake-btn">
+          <span>BREMSE</span>
+        </div>
+        <div class="touch-btn gas-btn" id="touch-gas-btn">
+          <span>GAS</span>
+          <small id="touch-gas-sub">VOLLGAS</small>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Overlay -->
+  <div id="pause-overlay" class="overlay modal-overlay hidden">
+    <div class="modal-card compact-modal">
+      <h2>Pause</h2>
+      <p id="pause-subtitle" class="modal-sub">Classic GP-Kurs</p>
+      <div class="modal-actions-col">
+        <button id="btn-resume" class="btn btn-primary" type="button">▶ Weiterfahren</button>
+        <button id="btn-restart" class="btn btn-secondary" type="button">↻ Rennen neu starten</button>
+        <button id="btn-quit-menu" class="btn btn-ghost" type="button">🏠 Hauptmenü</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Race Results & Championship Standings Overlay -->
+  <div id="results-overlay" class="overlay modal-overlay hidden">
+    <div class="modal-card results-card">
+      <div class="results-header">
+        <div>
+          <span class="results-kicker" id="results-kicker">RENNERGEBNIS</span>
+          <h2 id="results-title">Classic GP-Kurs</h2>
+        </div>
+        <div class="results-chips">
+          <div class="prize-chip" id="results-prize-chip">💰 +$0</div>
+          <div class="fastest-lap-chip" id="results-fl-chip">⚡ Schnellste Runde: --</div>
+        </div>
+      </div>
+
+      <div class="results-table-wrap">
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th>Pos</th>
+              <th>Fahrer</th>
+              <th>Zeit / Rückstand</th>
+              <th>Bestzeit</th>
+              <th>Stops</th>
+              <th>Rennen</th>
+              <th id="th-total-pts">Gesamt</th>
+            </tr>
+          </thead>
+          <tbody id="results-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="results-footer">
+        <button id="btn-results-menu" class="btn btn-ghost" type="button">Hauptmenü</button>
+        <button id="btn-results-garage" class="btn btn-garage" type="button">🔧 Garage</button>
+        <button id="btn-results-next" class="btn btn-primary" type="button">Nächstes Rennen ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- APEX Garage: Live 3D Showroom + Upgrades, Balance Setup & Customization -->
+  <div id="garage-overlay" class="overlay garage-overlay hidden">
+    <div class="garage-layout">
+      <!-- Left Open 3D Showroom Stage (interactive drag-to-spin over WebGL canvas!) -->
+      <div class="garage-stage" id="garage-stage">
+        <div class="stage-top">
+          <div class="stage-driver-pill">
+            <span class="stage-num" id="garage-car-num">#1</span>
+            <span class="stage-name" id="garage-car-name">DU (APEX)</span>
+          </div>
+          <span class="stage-hint">↔ 360° drehen</span>
+        </div>
+
+        <div class="stage-stats-card">
+          <div class="stage-stats-title">LIVE FAHRZEUG-TELEMETRIE</div>
+          <div class="stat-row">
+            <span>Tempo</span>
+            <div class="stat-bar"><div class="stat-fill fill-speed" id="stat-bar-speed"></div></div>
+            <b id="stat-val-speed">56</b>
+          </div>
+          <div class="stat-row">
+            <span>Antritt</span>
+            <div class="stat-bar"><div class="stat-fill fill-accel" id="stat-bar-accel"></div></div>
+            <b id="stat-val-accel">54</b>
+          </div>
+          <div class="stat-row">
+            <span>Kurven</span>
+            <div class="stat-bar"><div class="stat-fill fill-grip" id="stat-bar-grip"></div></div>
+            <b id="stat-val-grip">54</b>
+          </div>
+          <div class="stat-row">
+            <span>Bremsen</span>
+            <div class="stat-bar"><div class="stat-fill fill-brake" id="stat-bar-braking"></div></div>
+            <b id="stat-val-braking">54</b>
+          </div>
+          <div class="stat-row">
+            <span>Ausdauer</span>
+            <div class="stat-bar"><div class="stat-fill fill-endur" id="stat-bar-endurance"></div></div>
+            <b id="stat-val-endurance">46</b>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Interactive Garage Control Panel -->
+      <div class="modal-card garage-panel">
+        <div class="garage-header">
+          <div>
+            <span class="results-kicker">TEAM-ENTWICKLUNG · SETUP · DESIGN</span>
+            <h2>🔧 APEX GARAGE</h2>
+          </div>
+          <div class="garage-header-right">
+            <div class="money-pill money-pill-lg">💰 <b id="garage-money">$0</b></div>
+            <button id="btn-garage-close" class="btn btn-primary btn-sm" type="button">Fertig ✓</button>
+          </div>
+        </div>
+
+        <div class="garage-tabs" id="garage-tabs">
+          <button type="button" class="garage-tab active" data-tab="upgrades">⬆️ Verbessern</button>
+          <button type="button" class="garage-tab" data-tab="balance">⚖️ Balance &amp; Setup</button>
+          <button type="button" class="garage-tab" data-tab="custom">🎨 Design &amp; Fahrer</button>
+        </div>
+
+        <!-- Tab 1: Performance & Strategy Upgrades -->
+        <div class="garage-tab-body" id="garage-tab-upgrades">
+          <div class="upgrade-grid" id="garage-grid"></div>
+        </div>
+
+        <!-- Tab 2: Free F1 Car Balance & Setup Sliders -->
+        <div class="garage-tab-body hidden" id="garage-tab-balance">
+          <div class="setup-presets" id="setup-presets"></div>
+          <div class="setup-sliders" id="setup-sliders"></div>
+        </div>
+
+        <!-- Tab 3: Visual Customization & Driver Identity -->
+        <div class="garage-tab-body hidden" id="garage-tab-custom">
+          <div class="custom-identity-row">
+            <label class="custom-field">
+              <span>Fahrer- / Teamname</span>
+              <input type="text" id="custom-name-input" maxlength="14" placeholder="DU (APEX)" autocomplete="off">
+            </label>
+            <label class="custom-field custom-field-num">
+              <span>Startnr.</span>
+              <input type="number" id="custom-number-input" min="1" max="99" value="1">
+            </label>
+          </div>
+
+          <div class="swatch-section">
+            <div class="swatch-head">
+              <span>Hauptfarbe (Lackierung)</span>
+              <label class="custom-color-picker" title="Eigene Wunschfarbe">
+                <span>🎨 Frei</span>
+                <input type="color" id="custom-color-native" value="#e52521">
+              </label>
+            </div>
+            <div class="swatch-row" id="swatches-car-color"></div>
+          </div>
+
+          <div class="swatch-section">
+            <div class="swatch-head"><span>Akzent &amp; Rennstreifen</span></div>
+            <div class="swatch-row" id="swatches-accent"></div>
+          </div>
+
+          <div class="swatch-section">
+            <div class="swatch-head"><span>Fahrerhelm</span></div>
+            <div class="swatch-row" id="swatches-helmet"></div>
+          </div>
+
+          <div class="swatch-section">
+            <div class="swatch-head"><span>Pirelli-Reifenring</span></div>
+            <div class="swatch-row" id="swatches-tirering"></div>
+          </div>
+
+          <div class="custom-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-reset-custom">↺ Standard-Design</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Championship Podium Overlay -->
+  <div id="podium-overlay" class="overlay modal-overlay hidden">
+    <div class="modal-card podium-card">
+      <span class="results-kicker">MEISTERSCHAFT ABGESCHLOSSEN</span>
+      <h2 id="podium-headline">🏆 SIEGEREHRUNG</h2>
+      <div class="podium-stage" id="podium-stage"></div>
+      <div class="podium-player-summary" id="podium-player-summary"></div>
+      <div class="results-footer">
+        <button id="btn-podium-menu" class="btn btn-ghost" type="button">Hauptmenü</button>
+        <button id="btn-podium-replay" class="btn btn-primary" type="button">Neue Meisterschaft 🏆</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PWA Install Guide Overlay (iPhone / Standalone Web App) -->
+  <div id="install-overlay" class="overlay modal-overlay hidden">
+    <div class="modal-card install-card">
+      <div class="install-head">
+        <img src="./icons/icon-180.png" alt="APEX GP App Icon" class="install-app-icon">
+        <div>
+          <span class="results-kicker">WEB-APP · OFFLINE-FÄHIG</span>
+          <h2>Als iPhone-App speichern</h2>
+        </div>
+      </div>
+      <ol class="install-steps">
+        <li>In <b>Safari</b> unten auf das <b>Teilen-Symbol (□↑)</b> tippen.</li>
+        <li>Nach unten scrollen &amp; <b>„Zum Home-Bildschirm“</b> wählen.</li>
+        <li>Über das <b>APEX GP</b>-Icon starten – echter Vollbildmodus &amp; komplett offline spielbar!</li>
+      </ol>
+      <div class="install-actions">
+        <button id="btn-install-close" class="btn btn-primary" type="button">Verstanden</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js?v=29"></script>
+</body>
+</html>
