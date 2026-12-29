@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { DRIVERS, PHYSICS, TIRE_COMPOUNDS } from './config.js';
-import { sampleTrackAtS, getTerrainHeight } from './tracks.js';
+import { sampleTrackAtS, sampleBranchAtS, getTerrainHeight } from './tracks.js';
 
 const MAX_SKIDS = 320;
 const MAX_PARTICLES = 240;
@@ -95,6 +95,14 @@ export class GameRenderer {
     this._renderPosById = new Map();
     this._lastWetVisual = -1;
     this._lastCloudVisual = -1;
+
+    // Cinematic Track Flyover camera state
+    this.flyoverActive = false;
+    this._flyPos = new THREE.Vector3();
+    this._flyLook = new THREE.Vector3();
+    this._flyDesiredPos = new THREE.Vector3();
+    this._flyDesiredLook = new THREE.Vector3();
+    this._flyInitialized = false;
 
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
@@ -3887,6 +3895,161 @@ export class GameRenderer {
     this.camera.position.set(cx + Math.sin(angle) * 58, camH, cz + camZ + Math.cos(angle) * 26);
     this.camera.lookAt(cx, 0, cz);
     this.render();
+  }
+
+  // ==================== CINEMATIC 3D TRACK CAMERA FLYOVER ====================
+  enterFlyoverMode() {
+    this.flyoverActive = true;
+    this._flyInitialized = false;
+    if (this.trackGroup) this.trackGroup.visible = true;
+    this.carGroup.visible = false;
+    this.skidMesh.visible = false;
+    this.particleMesh.visible = false;
+    this.slipstreamGroup.visible = false;
+    if (this.rainMesh) this.rainMesh.visible = false;
+    if (this.rivalMarker) this.rivalMarker.visible = false;
+    if (this.playerPitBeacon) this.playerPitBeacon.visible = false;
+    this.camera.far = 1280;
+    this.camera.updateProjectionMatrix();
+  }
+
+  resetFlyoverCamera() {
+    this._flyInitialized = false;
+  }
+
+  exitFlyoverMode() {
+    if (!this.flyoverActive) return;
+    this.flyoverActive = false;
+    this._flyInitialized = false;
+    this.carGroup.visible = true;
+    this.skidMesh.visible = true;
+    this.particleMesh.visible = true;
+    this.camera.fov = 44;
+    this.camera.far = 850;
+    this.camera.updateProjectionMatrix();
+  }
+
+  _sampleFlyoverSpline(track, rawU, includeBranch) {
+    const u = ((rawU % 1) + 1) % 1;
+    if (includeBranch && track.branches && track.branches.length > 0) {
+      for (let i = 0; i < track.branches.length; i++) {
+        const br = track.branches[i];
+        const sU = br.startU;
+        const eU = br.endU;
+        let inside = false;
+        let frac = 0;
+        if (sU < eU) {
+          if (u >= sU && u <= eU) {
+            inside = true;
+            frac = (u - sU) / Math.max(1e-4, eU - sU);
+          }
+        } else if (u >= sU || u <= eU) {
+          inside = true;
+          const span = (1 - sU) + eU;
+          const dist = u >= sU ? u - sU : (1 - sU) + u;
+          frac = dist / Math.max(1e-4, span);
+        }
+        if (inside) {
+          const pt = sampleBranchAtS(br, frac * br.totalLength);
+          pt.activeBranch = br;
+          return pt;
+        }
+      }
+    }
+    const pt = sampleTrackAtS(track, u * track.totalLength);
+    pt.activeBranch = null;
+    return pt;
+  }
+
+  renderTrackFlyover(track, flyState, dt) {
+    if (!track) return null;
+    this.animTime += dt;
+
+    // Keep track landmarks & ambient scenery alive during the flyover!
+    if (this.waterMesh) {
+      this.waterMesh.position.y = -0.32 + Math.sin(this.animTime * 2.1) * 0.06;
+    }
+    if (this.ferrisWheel) {
+      this.ferrisWheel.rotation.z = this.animTime * 0.22;
+    }
+    for (let i = 0; i < this.pitArrowMaterials.length; i++) {
+      this.pitArrowMaterials[i].opacity = 0.42 + 0.58 * Math.sin(this.animTime * 6.5 - i * 1.15);
+    }
+
+    const u = ((flyState.u % 1) + 1) % 1;
+    const mode = flyState.cameraMode || 'heli';
+    const useBranch = Boolean(flyState.includeBranch);
+    const len = Math.max(100, track.totalLength);
+
+    const pt = this._sampleFlyoverSpline(track, u, useBranch);
+    const isGarage = track.theme === 'garage';
+    const isMountain = Boolean(track.isMountainPass);
+
+    let desiredFov = 48;
+    if (mode === 'low') {
+      // Thrilling low-altitude Track Drone / Onboard skim right over the racing line!
+      desiredFov = 56;
+      const ptAhead = this._sampleFlyoverSpline(track, u + 28 / len, useBranch);
+      const apexShift = Math.max(-3.0, Math.min(3.0, -pt.curvature * 58));
+      const camX = pt.x + pt.nx * apexShift;
+      const camZ = pt.z + pt.nz * apexShift;
+      const camY = (pt.y || 0) + 4.4 + Math.max(0, (ptAhead.y || 0) - (pt.y || 0)) * 0.25;
+      this._flyDesiredPos.set(camX, camY, camZ);
+      this._flyDesiredLook.set(ptAhead.x, (ptAhead.y || 0) + 1.9, ptAhead.z);
+    } else if (mode === 'pano') {
+      // Sweeping High-Altitude Grand Prix Broadcast Panorama!
+      desiredFov = 44;
+      const ptBehind = this._sampleFlyoverSpline(track, u - 42 / len, useBranch);
+      const ptAhead = this._sampleFlyoverSpline(track, u + 40 / len, useBranch);
+      const sweep = Math.sin(u * Math.PI * 4) * 28;
+      const camX = ptBehind.x + ptBehind.nx * sweep;
+      const camZ = ptBehind.z + ptBehind.nz * sweep;
+      const groundY = getTerrainHeight(track, camX, camZ);
+      const baseH = isMountain ? 68 : isGarage ? 56 : 64;
+      const camY = Math.max((ptBehind.y || 0) + baseH, (pt.y || 0) + baseH * 0.9, groundY + 24);
+      this._flyDesiredPos.set(camX, camY, camZ);
+      this._flyDesiredLook.set(ptAhead.x, (ptAhead.y || 0) + 2.0, ptAhead.z);
+    } else {
+      // 'heli': Dynamic Broadcast Helicopter banking gracefully around every corner & ridge!
+      desiredFov = 49;
+      const ptBehind = this._sampleFlyoverSpline(track, u - 23 / len, useBranch);
+      const ptAhead = this._sampleFlyoverSpline(track, u + 32 / len, useBranch);
+      const curveSwing = Math.max(-1, Math.min(1, (pt.curvature || 0) * 26));
+      const sideOff = Math.sin(u * Math.PI * 6) * 12.5 - curveSwing * 13.5;
+      const camX = ptBehind.x + ptBehind.nx * sideOff;
+      const camZ = ptBehind.z + ptBehind.nz * sideOff;
+      const groundY = getTerrainHeight(track, camX, camZ);
+      const baseH = isMountain ? 25 : isGarage ? 19 : 21;
+      const bob = Math.sin(u * Math.PI * 8) * 2.6;
+      const camY = Math.max((ptBehind.y || 0) + baseH + bob, (pt.y || 0) + baseH * 0.78, groundY + 11);
+      this._flyDesiredPos.set(camX, camY, camZ);
+      this._flyDesiredLook.set(ptAhead.x, (ptAhead.y || 0) + 2.0, ptAhead.z);
+    }
+
+    if (Math.abs(this.camera.fov - desiredFov) > 0.08) {
+      this.camera.fov += (desiredFov - this.camera.fov) * (1 - Math.exp(-5.5 * dt));
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (!this._flyInitialized) {
+      this._flyPos.copy(this._flyDesiredPos);
+      this._flyLook.copy(this._flyDesiredLook);
+      this._flyInitialized = true;
+    } else {
+      const posRate = mode === 'low' ? 9.5 : 4.2;
+      const lookRate = mode === 'low' ? 11.0 : 5.8;
+      this._flyPos.lerp(this._flyDesiredPos, 1 - Math.exp(-posRate * dt));
+      this._flyLook.lerp(this._flyDesiredLook, 1 - Math.exp(-lookRate * dt));
+    }
+
+    this.camera.position.copy(this._flyPos);
+    this.camera.lookAt(this._flyLook);
+    this.render();
+
+    return {
+      y: pt.y || 0,
+      activeBranch: pt.activeBranch || null
+    };
   }
 
   // ==================== LIVE 3D GARAGE SHOWROOM ====================

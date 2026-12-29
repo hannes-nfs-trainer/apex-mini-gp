@@ -2346,6 +2346,325 @@ html, body {
   color: #a5f3fc;
 }
 
+.mode-pill[data-playmode="flyover"].active {
+  background: rgba(168, 85, 247, 0.30);
+  color: #e9d5ff;
+}
+
+.track-cam-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(15, 23, 42, 0.65);
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 2px 5px;
+  font-size: 10px;
+  line-height: 1.1;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s, border-color 0.14s, transform 0.1s;
+}
+
+.track-cam-btn:hover {
+  background: rgba(168, 85, 247, 0.36);
+  border-color: rgba(192, 132, 252, 0.65);
+  transform: scale(1.06);
+}
+
+.track-card.is-flyover-mode:hover {
+  border-color: rgba(192, 132, 252, 0.55);
+  background: rgba(168, 85, 247, 0.12);
+}
+
+/* ==================== CINEMATIC 3D TRACK CAMERA FLYOVER OVERLAY ==================== */
+.flyover-overlay {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: calc(12px + var(--safe-top)) calc(14px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(14px + var(--safe-left));
+  background: linear-gradient(180deg, rgba(6, 10, 19, 0.54) 0%, rgba(6, 10, 19, 0) 24%, rgba(6, 10, 19, 0) 74%, rgba(6, 10, 19, 0.72) 100%);
+  pointer-events: none;
+}
+
+.flyover-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.flyover-info-card {
+  pointer-events: auto;
+  background: rgba(9, 14, 26, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: 3px solid var(--accent, #ff3b30);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-radius: 13px;
+  padding: 9px 13px;
+  max-width: min(410px, 68vw);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+.flyover-live-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+
+.flyover-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.9px;
+  color: #fda4af;
+}
+
+.flyover-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 8px #ef4444;
+  animation: flyLivePulse 1.3s ease-in-out infinite;
+}
+
+@keyframes flyLivePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
+}
+
+.flyover-counter {
+  font-size: 10px;
+  font-weight: 800;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.flyover-branch-pill {
+  font-size: 9.5px;
+  font-weight: 900;
+  color: #fef08a;
+  background: rgba(234, 179, 8, 0.22);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.flyover-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: 0.2px;
+  color: #ffffff;
+  line-height: 1.15;
+}
+
+.flyover-sub {
+  margin: 2px 0 6px;
+  font-size: 11px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.flyover-telemetry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.fly-stat {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 7px;
+  padding: 2px 7px;
+  font-variant-numeric: tabular-nums;
+}
+
+.flyover-top-actions {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.flyover-track-nav {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.fly-btn {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(9, 14, 26, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #f1f5f9;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 7px 11px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, transform 0.1s;
+}
+
+.fly-btn:hover {
+  background: rgba(30, 41, 59, 0.90);
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+.fly-btn:active {
+  transform: scale(0.95);
+}
+
+.fly-btn.active {
+  background: rgba(234, 179, 8, 0.24);
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+}
+
+.fly-btn-icon {
+  min-width: 36px;
+  text-align: center;
+}
+
+.fly-btn-close {
+  background: rgba(127, 29, 29, 0.55);
+  border-color: rgba(248, 113, 113, 0.42);
+}
+
+.fly-btn-close:hover {
+  background: rgba(185, 28, 28, 0.75);
+}
+
+.flyover-bottom {
+  pointer-events: auto;
+  background: rgba(9, 14, 26, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+  border-radius: 14px;
+  padding: 9px 13px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+}
+
+.flyover-scrubber-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.scrub-tag {
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.flyover-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.24) 100%);
+  outline: none;
+  cursor: pointer;
+}
+
+.flyover-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid #ef4444;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.65);
+  cursor: grab;
+}
+
+.flyover-scrubber::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid #ef4444;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.65);
+  cursor: grab;
+}
+
+.flyover-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.flyover-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flyover-cam-pills {
+  display: inline-flex;
+  gap: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 10px;
+  padding: 2px;
+}
+
+.fly-cam-pill {
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 5px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+
+.fly-cam-pill.active {
+  background: rgba(168, 85, 247, 0.36);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(168, 85, 247, 0.32);
+}
+
+.fly-btn-drive {
+  white-space: nowrap;
+}
+
+@media (max-height: 500px) {
+  .flyover-info-card { padding: 6px 10px; }
+  .flyover-title { font-size: 14px; }
+  .flyover-sub { display: none; }
+  .flyover-bottom { padding: 6px 10px 7px; gap: 5px; }
+  .fly-btn { padding: 5px 8px; font-size: 11px; }
+  .fly-cam-pill { padding: 4px 8px; font-size: 10.5px; }
+}
+
 /* Launch Control Rhythm Gas-Tap Bar beneath Start Lights */
 .launch-bar-wrap {
   background: rgba(9, 14, 24, 0.90);

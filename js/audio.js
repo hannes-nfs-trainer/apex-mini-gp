@@ -741,10 +741,11 @@ export class SoundEngine {
 
     const isPaused = appState === 'paused';
     const isCountdown = appState === 'countdown';
+    const isFlyover = appState === 'flyover';
     const isRacing = appState === 'racing' || appState === 'finishing';
 
     // Smoothly track speed & boost energy for dynamic filter brightness & anthem drive!
-    let targetEnergy = isRacing ? 0.55 : isCountdown ? 0.42 : isPaused ? 0.10 : 0.30;
+    let targetEnergy = isRacing ? 0.55 : isCountdown ? 0.42 : isFlyover ? 0.44 : isPaused ? 0.10 : 0.30;
     if (isRacing && playerCar) {
       const spdFrac = Math.min(1, Math.abs(playerCar.speed || 0) / 58);
       const boosting =
@@ -757,13 +758,13 @@ export class SoundEngine {
     this.raceIntensity += (targetEnergy - this.raceIntensity) * Math.min(1, safeDt * 3.5);
 
     // Warm string cushion underpins the action groove
-    const padVol = isPaused ? 0.032 : isRacing ? 0.056 : isCountdown ? 0.048 : 0.046;
-    const padCutoff = isPaused ? 340 : isRacing ? (620 + this.raceIntensity * 380) : 520;
+    const padVol = isPaused ? 0.032 : isRacing ? 0.056 : isFlyover ? 0.052 : isCountdown ? 0.048 : 0.046;
+    const padCutoff = isPaused ? 340 : isRacing ? (620 + this.raceIntensity * 380) : isFlyover ? 640 : 520;
     this.musicPadFilter.frequency.setTargetAtTime(padCutoff, now, 0.35);
     this.musicPadGain.gain.setTargetAtTime(padVol, now, 0.35);
 
     // 16th-note step sequencer (134 BPM racing -> ~112ms/step; 122 BPM menu/countdown -> ~123ms/step)
-    const bpm = isRacing ? 134 : isCountdown ? 128 : isPaused ? 104 : 122;
+    const bpm = isRacing ? 134 : isCountdown ? 128 : isFlyover ? 124 : isPaused ? 104 : 122;
     const stepDur = 60 / bpm / 4;
     this.seqAccum += safeDt;
     if (this.seqAccum < stepDur) return;

@@ -52,6 +52,10 @@ export class UIController {
     this._lastSaveData = null;
     this.activeMenuTab = 'race'; // 'race' | 'settings'
     this.activeGarageTab = 'upgrades';
+    this.flyoverActive = false;
+    this._isScrubbingFlyover = false;
+    this._flyCache = {};
+    this._flyHudAccum = 1;
     this.isGarageDragging = false;
     this._garageDragPointerId = null;
     this._garageLastX = 0;
@@ -261,7 +265,27 @@ export class UIController {
       podiumStage: document.getElementById('podium-stage'),
       podiumPlayerSummary: document.getElementById('podium-player-summary'),
       btnPodiumMenu: document.getElementById('btn-podium-menu'),
-      btnPodiumReplay: document.getElementById('btn-podium-replay')
+      btnPodiumReplay: document.getElementById('btn-podium-replay'),
+
+      flyoverOverlay: document.getElementById('flyover-overlay'),
+      flyoverInfoCard: document.querySelector('#flyover-overlay .flyover-info-card'),
+      flyoverCounter: document.getElementById('flyover-counter'),
+      flyoverBranchPill: document.getElementById('flyover-branch-pill'),
+      flyoverTitle: document.getElementById('flyover-title'),
+      flyoverSub: document.getElementById('flyover-sub'),
+      flyoverSector: document.getElementById('flyover-sector'),
+      flyoverPct: document.getElementById('flyover-pct'),
+      flyoverLen: document.getElementById('flyover-len'),
+      flyoverAlt: document.getElementById('flyover-alt'),
+      btnFlyoverPrev: document.getElementById('btn-flyover-prev'),
+      btnFlyoverNext: document.getElementById('btn-flyover-next'),
+      btnFlyoverClose: document.getElementById('btn-flyover-close'),
+      flyoverScrubber: document.getElementById('flyover-scrubber'),
+      btnFlyoverPlay: document.getElementById('btn-flyover-play'),
+      btnFlyoverSpeed: document.getElementById('btn-flyover-speed'),
+      btnFlyoverBranch: document.getElementById('btn-flyover-branch'),
+      flyoverCamPills: Array.from(document.querySelectorAll('#flyover-cam-pills .fly-cam-pill')),
+      btnFlyoverDrive: document.getElementById('btn-flyover-drive')
     };
 
     this.minimapCtx = this.els.minimapCanvas.getContext('2d');
@@ -520,6 +544,73 @@ export class UIController {
     this.els.btnPodiumMenu.addEventListener('click', () => this.cb.onReturnToMenu());
     this.els.btnPodiumReplay.addEventListener('click', () => this.cb.onStartChampionship('world'));
 
+    // Track Camera Flyover controls
+    if (this.els.btnFlyoverPrev) {
+      this.els.btnFlyoverPrev.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onStepFlyoverTrack) this.cb.onStepFlyoverTrack(-1);
+      });
+    }
+    if (this.els.btnFlyoverNext) {
+      this.els.btnFlyoverNext.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onStepFlyoverTrack) this.cb.onStepFlyoverTrack(1);
+      });
+    }
+    if (this.els.btnFlyoverClose) {
+      this.els.btnFlyoverClose.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onCloseFlyover) this.cb.onCloseFlyover();
+      });
+    }
+    if (this.els.btnFlyoverPlay) {
+      this.els.btnFlyoverPlay.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onToggleFlyoverPause) this.cb.onToggleFlyoverPause();
+      });
+    }
+    if (this.els.btnFlyoverSpeed) {
+      this.els.btnFlyoverSpeed.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onCycleFlyoverSpeed) this.cb.onCycleFlyoverSpeed();
+      });
+    }
+    if (this.els.btnFlyoverBranch) {
+      this.els.btnFlyoverBranch.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onToggleFlyoverBranch) this.cb.onToggleFlyoverBranch();
+      });
+    }
+    if (this.els.flyoverCamPills && this.els.flyoverCamPills.length > 0) {
+      this.els.flyoverCamPills.forEach((pill) => {
+        pill.addEventListener('click', () => {
+          this.cb.onUnlockAudio();
+          if (this.cb.onSetFlyoverCameraMode) this.cb.onSetFlyoverCameraMode(pill.dataset.cam || 'heli');
+        });
+      });
+    }
+    if (this.els.btnFlyoverDrive) {
+      this.els.btnFlyoverDrive.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onDriveFromFlyover) this.cb.onDriveFromFlyover();
+      });
+    }
+    if (this.els.flyoverScrubber) {
+      this.els.flyoverScrubber.addEventListener('pointerdown', () => {
+        this._isScrubbingFlyover = true;
+      });
+      const endScrub = () => {
+        this._isScrubbingFlyover = false;
+      };
+      this.els.flyoverScrubber.addEventListener('pointerup', endScrub);
+      this.els.flyoverScrubber.addEventListener('pointercancel', endScrub);
+      this.els.flyoverScrubber.addEventListener('change', endScrub);
+      this.els.flyoverScrubber.addEventListener('input', (e) => {
+        const val = Math.max(0, Math.min(1000, parseInt(e.target.value, 10) || 0));
+        if (this.cb.onScrubFlyover) this.cb.onScrubFlyover(val / 1000);
+      });
+    }
+
     // Garage tabs
     this.els.garageTabs.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -698,6 +789,33 @@ export class UIController {
     const onKey = (e, down) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (down) this.cb.onUnlockAudio();
+
+      // Dedicated keyboard controls while watching a Track Camera Flyover
+      if (this.flyoverActive) {
+        if (!down) return;
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          if (this.cb.onCloseFlyover) this.cb.onCloseFlyover();
+        } else if (e.code === 'Space') {
+          e.preventDefault();
+          if (this.cb.onToggleFlyoverPause) this.cb.onToggleFlyoverPause();
+        } else if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
+          e.preventDefault();
+          if (this.cb.onStepFlyoverTrack) this.cb.onStepFlyoverTrack(-1);
+        } else if (e.code === 'ArrowRight' || e.code === 'KeyD') {
+          e.preventDefault();
+          if (this.cb.onStepFlyoverTrack) this.cb.onStepFlyoverTrack(1);
+        } else if (e.code === 'KeyC') {
+          if (this.cb.onCycleFlyoverCameraMode) this.cb.onCycleFlyoverCameraMode();
+        } else if (e.code === 'Enter') {
+          e.preventDefault();
+          if (this.cb.onDriveFromFlyover) this.cb.onDriveFromFlyover();
+        } else if (e.code === 'KeyM' && !e.repeat) {
+          this.cb.onToggleSetting('soundEnabled');
+        }
+        return;
+      }
+
       switch (e.code) {
         case 'ArrowLeft':
         case 'KeyA':
@@ -924,29 +1042,55 @@ export class UIController {
       const best = saveData.bestLaps[t.id];
       const isNight = t.theme === 'night' || t.theme === 'garage';
       const brCount = Array.isArray(t.branches) ? t.branches.length : 0;
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = `track-card${isNight ? ' is-night' : ''}${brCount > 0 ? ' has-branches' : ''}`;
+      const isFlyMode = this.playMode === 'flyover';
+      const card = document.createElement('div');
+      card.setAttribute('role', 'button');
+      card.setAttribute('tabindex', '0');
+      card.className = `track-card${isNight ? ' is-night' : ''}${brCount > 0 ? ' has-branches' : ''}${isFlyMode ? ' is-flyover-mode' : ''}`;
       card.dataset.trackId = t.id;
       card.style.setProperty('--track-accent', t.accentColor);
       const brIcon = brCount > 0 ? `<span class="track-branch-dot" title="Mehrere Routen">🔀</span>` : '';
-      const bestText = best ? formatTime(best) : (this.playMode === 'timetrial' ? 'Kein Ghost' : '—');
+      const bestText = isFlyMode
+        ? '🎥 Kamerafahrt'
+        : best
+        ? formatTime(best)
+        : (this.playMode === 'timetrial' ? 'Kein Ghost' : '—');
+      const camQuickBtn = !isFlyMode
+        ? `<button type="button" class="track-cam-btn" title="Strecken-Kamerafahrt ansehen" aria-label="Kamerafahrt ${t.name}">🎥</button>`
+        : '';
       card.innerHTML = `
         <div class="track-row-top">
           <span class="track-name">${t.flag || ''} ${t.name}</span>
-          <span class="track-meta">${brIcon}${t.elevBadge || ''}</span>
+          <span class="track-meta">${brIcon}${t.elevBadge || ''}${camQuickBtn}</span>
         </div>
         <div class="track-row-bot">
           <span class="track-tag">${t.tag}</span>
           <span class="track-best">${this.playMode === 'timetrial' && best ? '👻 ' : ''}${bestText}</span>
         </div>
       `;
-      card.addEventListener('click', () => {
+      const camBtn = card.querySelector('.track-cam-btn');
+      if (camBtn) {
+        camBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.cb.onUnlockAudio();
+          if (this.cb.onStartTrackFlyover) this.cb.onStartTrackFlyover(t.id);
+        });
+      }
+      const activateCard = () => {
         this.cb.onUnlockAudio();
-        if (this.playMode === 'timetrial' && this.cb.onStartTimeTrial) {
+        if (this.playMode === 'flyover' && this.cb.onStartTrackFlyover) {
+          this.cb.onStartTrackFlyover(t.id);
+        } else if (this.playMode === 'timetrial' && this.cb.onStartTimeTrial) {
           this.cb.onStartTimeTrial(t.id);
         } else {
           this.cb.onStartSingleRace(t.id);
+        }
+      };
+      card.addEventListener('click', activateCard);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activateCard();
         }
       });
       this.els.trackPicker.appendChild(card);
@@ -1225,16 +1369,110 @@ export class UIController {
   }
 
   showScreen(screen) {
+    this.flyoverActive = screen === 'flyover';
     this.els.menuOverlay.classList.toggle('hidden', screen !== 'menu');
     this.els.hud.classList.toggle('hidden', screen !== 'race' && screen !== 'pause');
     this.els.pauseOverlay.classList.toggle('hidden', screen !== 'pause');
     this.els.resultsOverlay.classList.toggle('hidden', screen !== 'results');
     this.els.garageOverlay.classList.toggle('hidden', screen !== 'garage');
     this.els.podiumOverlay.classList.toggle('hidden', screen !== 'podium');
+    if (this.els.flyoverOverlay) {
+      this.els.flyoverOverlay.classList.toggle('hidden', screen !== 'flyover');
+    }
     if (screen !== 'race') {
       this.els.pitRingOverlay.classList.add('hidden');
       if (this.els.pitCompoundPicker) this.els.pitCompoundPicker.classList.add('hidden');
       if (this.els.launchBarWrap) this.els.launchBarWrap.classList.add('hidden');
+    }
+  }
+
+  syncFlyoverUI(track, flyState, trackIdx, trackCount) {
+    if (!track || !this.els.flyoverOverlay) return;
+    this._flyCache = {};
+    this._flyHudAccum = 1;
+    if (this.els.flyoverInfoCard) {
+      this.els.flyoverInfoCard.style.borderLeftColor = track.accentColor || '#ff3b30';
+    }
+    if (this.els.flyoverCounter) {
+      this.els.flyoverCounter.textContent = `${trackIdx + 1} / ${trackCount}`;
+    }
+    if (this.els.flyoverTitle) {
+      this.els.flyoverTitle.textContent = `${track.flag || ''} ${track.name}`.trim();
+    }
+    if (this.els.flyoverSub) {
+      this.els.flyoverSub.textContent = track.tag || '';
+    }
+    if (this.els.flyoverLen) {
+      const km = ((track.totalLength || 1000) / 1000).toFixed(2).replace('.', ',');
+      this.els.flyoverLen.textContent = `${km} km`;
+    }
+    if (this.els.flyoverAlt) {
+      this.els.flyoverAlt.classList.toggle('hidden', !track.hasElevation);
+    }
+    const hasBranches = Array.isArray(track.branches) && track.branches.length > 0;
+    if (this.els.btnFlyoverBranch) {
+      this.els.btnFlyoverBranch.classList.toggle('hidden', !hasBranches);
+      this.els.btnFlyoverBranch.classList.toggle('active', Boolean(flyState.includeBranch));
+      this.els.btnFlyoverBranch.textContent = flyState.includeBranch ? '🔀 Route: AN' : '🔀 Route: AUS';
+    }
+    if (this.els.btnFlyoverPlay) {
+      this.els.btnFlyoverPlay.textContent = flyState.paused ? '▶' : '⏸';
+    }
+    if (this.els.btnFlyoverSpeed) {
+      const spdTxt = flyState.speedMul === 0.5 ? '0,5×' : `${flyState.speedMul}×`;
+      this.els.btnFlyoverSpeed.textContent = spdTxt;
+    }
+    if (this.els.flyoverCamPills) {
+      this.els.flyoverCamPills.forEach((pill) => {
+        pill.classList.toggle('active', pill.dataset.cam === flyState.cameraMode);
+      });
+    }
+    if (this.els.btnFlyoverDrive) {
+      this.els.btnFlyoverDrive.textContent =
+        this.playMode === 'timetrial' ? '⏱️ Zeitfahren starten ▶' : '🏁 Jetzt fahren ▶';
+    }
+  }
+
+  updateFlyoverTelemetry(track, flyState, liveInfo, dt = 0.016) {
+    if (!track || !this.els.flyoverOverlay) return;
+    this._flyHudAccum += dt;
+    if (this._flyHudAccum < 0.05) return;
+    this._flyHudAccum = 0;
+
+    const u = ((flyState.u % 1) + 1) % 1;
+    const pct = Math.round(u * 100);
+    const sector = u < 0.333 ? 1 : u < 0.666 ? 2 : 3;
+    const c = this._flyCache;
+
+    if (c.pct !== pct) {
+      c.pct = pct;
+      if (this.els.flyoverPct) this.els.flyoverPct.textContent = `${pct}%`;
+    }
+    if (c.sector !== sector) {
+      c.sector = sector;
+      if (this.els.flyoverSector) this.els.flyoverSector.textContent = `SEKTOR ${sector} / 3`;
+    }
+    if (this.els.flyoverScrubber && !this._isScrubbingFlyover) {
+      const sVal = Math.round(u * 1000);
+      if (c.sVal !== sVal) {
+        c.sVal = sVal;
+        this.els.flyoverScrubber.value = String(sVal);
+      }
+    }
+    if (track.hasElevation && this.els.flyoverAlt && liveInfo) {
+      const altMeters = Math.round((liveInfo.y || 0) * 3.2);
+      if (c.alt !== altMeters) {
+        c.alt = altMeters;
+        this.els.flyoverAlt.textContent = `↑ ${altMeters} m`;
+      }
+    }
+    if (this.els.flyoverBranchPill) {
+      const brLabel = liveInfo && liveInfo.activeBranch ? (liveInfo.activeBranch.label || '🔀 ABZWEIGUNG') : '';
+      if (c.brLabel !== brLabel) {
+        c.brLabel = brLabel;
+        this.els.flyoverBranchPill.classList.toggle('hidden', !brLabel);
+        if (brLabel) this.els.flyoverBranchPill.textContent = brLabel;
+      }
     }
   }
 

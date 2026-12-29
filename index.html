@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=52">
+  <link rel="stylesheet" href="./css/style.css?v=53">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=52",
-        "./js/tracks.js": "./js/tracks.js?v=52",
-        "./js/physics.js": "./js/physics.js?v=52",
-        "./js/ai.js": "./js/ai.js?v=52",
-        "./js/ghost.js": "./js/ghost.js?v=52",
-        "./js/renderer.js": "./js/renderer.js?v=52",
-        "./js/audio.js": "./js/audio.js?v=52",
-        "./js/championship.js": "./js/championship.js?v=52",
-        "./js/ui.js": "./js/ui.js?v=52",
-        "./js/main.js": "./js/main.js?v=52"
+        "./js/config.js": "./js/config.js?v=53",
+        "./js/tracks.js": "./js/tracks.js?v=53",
+        "./js/physics.js": "./js/physics.js?v=53",
+        "./js/ai.js": "./js/ai.js?v=53",
+        "./js/ghost.js": "./js/ghost.js?v=53",
+        "./js/renderer.js": "./js/renderer.js?v=53",
+        "./js/audio.js": "./js/audio.js?v=53",
+        "./js/championship.js": "./js/championship.js?v=53",
+        "./js/ui.js": "./js/ui.js?v=53",
+        "./js/main.js": "./js/main.js?v=53"
       }
     }
   </script>
@@ -97,6 +97,7 @@
             <div class="mode-switch-pills" id="track-mode-switch">
               <button type="button" class="mode-pill active" data-playmode="race">Einzelrennen</button>
               <button type="button" class="mode-pill" data-playmode="timetrial">⏱️ Zeitfahren</button>
+              <button type="button" class="mode-pill" data-playmode="flyover">🎥 Kamerafahrt</button>
             </div>
             <div class="track-filters" id="track-filters">
               <button type="button" class="filter-pill active" data-filter="all">Alle</button>
@@ -646,6 +647,59 @@
     </div>
   </div>
 
+  <!-- Cinematic 3D Track Camera Flyover Overlay (all 17 tracks!) -->
+  <div id="flyover-overlay" class="overlay flyover-overlay hidden">
+    <div class="flyover-top">
+      <div class="flyover-info-card">
+        <div class="flyover-live-row">
+          <span class="flyover-live-badge"><span class="flyover-live-dot"></span>STRECKEN-KAMERAFAHRT</span>
+          <span class="flyover-counter" id="flyover-counter">1 / 17</span>
+          <span class="flyover-branch-pill hidden" id="flyover-branch-pill">🔀 ROUTE</span>
+        </div>
+        <h2 class="flyover-title" id="flyover-title">🇮🇹 Stilfser Joch</h2>
+        <p class="flyover-sub" id="flyover-sub">2 Gipfel · Schluchtbrücke · Felstunnel · Serpentinen</p>
+        <div class="flyover-telemetry">
+          <span class="fly-stat" id="flyover-sector">SEKTOR 1 / 3</span>
+          <span class="fly-stat" id="flyover-pct">0%</span>
+          <span class="fly-stat" id="flyover-len">1,40 km</span>
+          <span class="fly-stat hidden" id="flyover-alt">↑ 0 m</span>
+        </div>
+      </div>
+
+      <div class="flyover-top-actions">
+        <div class="flyover-track-nav">
+          <button id="btn-flyover-prev" class="fly-btn" type="button" title="Vorherige Strecke (←)">◀</button>
+          <button id="btn-flyover-next" class="fly-btn" type="button" title="Nächste Strecke (→)">▶</button>
+        </div>
+        <button id="btn-flyover-close" class="fly-btn fly-btn-close" type="button" title="Zurück zum Menü (Esc)">✕ Menü</button>
+      </div>
+    </div>
+
+    <div class="flyover-bottom">
+      <div class="flyover-scrubber-row">
+        <span class="scrub-tag">S1</span>
+        <input type="range" id="flyover-scrubber" class="flyover-scrubber" min="0" max="1000" step="1" value="0" aria-label="Strecken-Position">
+        <span class="scrub-tag">ZIEL</span>
+      </div>
+
+      <div class="flyover-controls-row">
+        <div class="flyover-group">
+          <button id="btn-flyover-play" class="fly-btn fly-btn-icon" type="button" title="Pause / Weiter (Leertaste)">⏸</button>
+          <button id="btn-flyover-speed" class="fly-btn" type="button" title="Geschwindigkeit wechseln">1×</button>
+          <button id="btn-flyover-branch" class="fly-btn hidden" type="button" title="Abzweigung mitfliegen">🔀 Route</button>
+        </div>
+
+        <div class="flyover-cam-pills" id="flyover-cam-pills">
+          <button type="button" class="fly-cam-pill active" data-cam="heli">🚁 Helikopter</button>
+          <button type="button" class="fly-cam-pill" data-cam="low">🏎️ Tiefflug</button>
+          <button type="button" class="fly-cam-pill" data-cam="pano">🌐 Panorama</button>
+        </div>
+
+        <button id="btn-flyover-drive" class="btn btn-primary btn-sm fly-btn-drive" type="button">🏁 Jetzt fahren ▶</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Championship Podium Overlay -->
   <div id="podium-overlay" class="overlay modal-overlay hidden">
     <div class="modal-card podium-card">
@@ -681,6 +735,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=52"></script>
+  <script type="module" src="./js/main.js?v=53"></script>
 </body>
 </html>

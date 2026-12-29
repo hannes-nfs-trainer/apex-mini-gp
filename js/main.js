@@ -69,6 +69,16 @@ class ApexMiniGP {
       onStartChampionship: (tourType) => this.startChampionship(tourType),
       onStartSingleRace: (trackId) => this.startSingleRace(trackId),
       onStartTimeTrial: (trackId) => this.startTimeTrial(trackId),
+      onStartTrackFlyover: (trackId) => this.startTrackFlyover(trackId),
+      onStepFlyoverTrack: (delta) => this.stepFlyoverTrack(delta),
+      onToggleFlyoverPause: () => this.toggleFlyoverPause(),
+      onCycleFlyoverSpeed: () => this.cycleFlyoverSpeed(),
+      onSetFlyoverCameraMode: (mode) => this.setFlyoverCameraMode(mode),
+      onCycleFlyoverCameraMode: () => this.cycleFlyoverCameraMode(),
+      onToggleFlyoverBranch: () => this.toggleFlyoverBranch(),
+      onScrubFlyover: (u) => this.scrubFlyover(u),
+      onCloseFlyover: () => this.closeFlyover(),
+      onDriveFromFlyover: () => this.driveFromFlyover(),
       onSelectPitCompound: (comp) => this.selectPitCompound(comp),
       onToggleSetting: (key) => this.toggleSetting(key),
       onSetSetting: (key, val, previewChannel) => this.setSetting(key, val, previewChannel),
@@ -91,6 +101,14 @@ class ApexMiniGP {
     this.state = 'menu';
     this.garageReturnScreen = 'menu';
     this._customDirtyForTrack = false;
+    this.flyover = {
+      trackIndex: 0,
+      u: 0,
+      speedMul: 1,
+      paused: false,
+      cameraMode: 'heli', // 'heli' | 'low' | 'pano'
+      includeBranch: false
+    };
     this.currentTrack = buildTrack(TRACK_DEFS[0].id);
     this.cars = [];
     this.playerCar = null;
@@ -357,7 +375,92 @@ class ApexMiniGP {
     }
   }
 
+  startTrackFlyover(trackId) {
+    const idx = Math.max(0, TRACK_DEFS.findIndex((t) => t.id === trackId));
+    const def = TRACK_DEFS[idx] || TRACK_DEFS[0];
+    if (this.renderer.garageActive) this.renderer.exitGarageMode();
+    this.renderer.disposeCars();
+    this.currentTrack = buildTrack(def.id);
+    this.renderer.loadTrack(this.currentTrack);
+    this.renderer.enterFlyoverMode();
+
+    this.flyover.trackIndex = idx;
+    this.flyover.u = 0;
+    this.flyover.paused = false;
+    this.flyover.includeBranch = Array.isArray(this.currentTrack.branches) && this.currentTrack.branches.length > 0;
+
+    this.audio.setRacingActive(false);
+    this.ui.clearInputs();
+    this.ui.setCountdownLaunchMode(false);
+    this.ui.syncFlyoverUI(this.currentTrack, this.flyover, idx, TRACK_DEFS.length);
+    this.ui.showScreen('flyover');
+    this.state = 'flyover';
+  }
+
+  stepFlyoverTrack(delta) {
+    if (this.state !== 'flyover') return;
+    const total = TRACK_DEFS.length;
+    const nextIdx = ((this.flyover.trackIndex + delta) % total + total) % total;
+    this.startTrackFlyover(TRACK_DEFS[nextIdx].id);
+  }
+
+  toggleFlyoverPause() {
+    if (this.state !== 'flyover') return;
+    this.flyover.paused = !this.flyover.paused;
+    this.ui.syncFlyoverUI(this.currentTrack, this.flyover, this.flyover.trackIndex, TRACK_DEFS.length);
+  }
+
+  cycleFlyoverSpeed() {
+    if (this.state !== 'flyover') return;
+    const speeds = [0.5, 1, 2];
+    const i = speeds.indexOf(this.flyover.speedMul);
+    this.flyover.speedMul = speeds[(i + 1) % speeds.length];
+    this.ui.syncFlyoverUI(this.currentTrack, this.flyover, this.flyover.trackIndex, TRACK_DEFS.length);
+  }
+
+  setFlyoverCameraMode(mode) {
+    if (this.state !== 'flyover') return;
+    if (mode !== 'heli' && mode !== 'low' && mode !== 'pano') return;
+    this.flyover.cameraMode = mode;
+    this.ui.syncFlyoverUI(this.currentTrack, this.flyover, this.flyover.trackIndex, TRACK_DEFS.length);
+  }
+
+  cycleFlyoverCameraMode() {
+    if (this.state !== 'flyover') return;
+    const modes = ['heli', 'low', 'pano'];
+    const i = modes.indexOf(this.flyover.cameraMode);
+    this.setFlyoverCameraMode(modes[(i + 1) % modes.length]);
+  }
+
+  toggleFlyoverBranch() {
+    if (this.state !== 'flyover') return;
+    this.flyover.includeBranch = !this.flyover.includeBranch;
+    this.ui.syncFlyoverUI(this.currentTrack, this.flyover, this.flyover.trackIndex, TRACK_DEFS.length);
+  }
+
+  scrubFlyover(u) {
+    if (this.state !== 'flyover') return;
+    this.flyover.u = Math.max(0, Math.min(0.999, Number(u) || 0));
+    this.renderer.resetFlyoverCamera();
+  }
+
+  closeFlyover() {
+    if (this.renderer.flyoverActive) this.renderer.exitFlyoverMode();
+    this.returnToMenu();
+  }
+
+  driveFromFlyover() {
+    const trackId = this.currentTrack ? this.currentTrack.id : TRACK_DEFS[0].id;
+    if (this.renderer.flyoverActive) this.renderer.exitFlyoverMode();
+    if (this.ui.playMode === 'timetrial') {
+      this.startTimeTrial(trackId);
+    } else {
+      this.startSingleRace(trackId);
+    }
+  }
+
   startTimeTrial(trackId) {
+    if (this.renderer.flyoverActive) this.renderer.exitFlyoverMode();
     applyCustomToPlayerDriver(this.saveData);
     this.sessionMode = 'timetrial';
     this.rivalDriverId = null;
@@ -405,6 +508,7 @@ class ApexMiniGP {
   }
 
   startQualifying(trackId) {
+    if (this.renderer.flyoverActive) this.renderer.exitFlyoverMode();
     applyCustomToPlayerDriver(this.saveData);
     this.sessionMode = 'qualifying';
     this.qualiNextTrackId = trackId;
@@ -536,6 +640,7 @@ class ApexMiniGP {
   }
 
   loadAndStartRace(trackId) {
+    if (this.renderer.flyoverActive) this.renderer.exitFlyoverMode();
     applyCustomToPlayerDriver(this.saveData);
     this.sessionMode = 'race';
     this.ghostData = null;
@@ -619,6 +724,7 @@ class ApexMiniGP {
       window.location.reload();
       return;
     }
+    if (this.renderer.flyoverActive) this.renderer.exitFlyoverMode();
     this.state = 'menu';
     this.audio.setRacingActive(false);
     this.ui.setCountdownLaunchMode(false);
@@ -989,6 +1095,16 @@ class ApexMiniGP {
 
     if (this.state === 'garage') {
       this.renderer.renderGarageShowroom(frameDt, !this.ui.isGarageDragging);
+      return;
+    }
+
+    if (this.state === 'flyover') {
+      if (!this.flyover.paused && this.currentTrack) {
+        const lapDuration = Math.max(22, Math.min(34, (this.currentTrack.totalLength || 1400) / 62));
+        this.flyover.u = (this.flyover.u + (frameDt * this.flyover.speedMul) / lapDuration) % 1;
+      }
+      const liveInfo = this.renderer.renderTrackFlyover(this.currentTrack, this.flyover, frameDt);
+      this.ui.updateFlyoverTelemetry(this.currentTrack, this.flyover, liveInfo, frameDt);
       return;
     }
 
