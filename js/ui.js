@@ -1585,6 +1585,7 @@ export class UIController {
         playerCar.fuelDrainNorm > 0.72 ? '▼▼' : playerCar.fuelDrainNorm > 0.32 ? '▼' : '';
       if (c.fBurn !== fBurn) { c.fBurn = fBurn; this.els.hudFuelBurn.textContent = fBurn; }
 
+      const onFinalLap = this.totalLaps < 900 && playerCar.lap >= this.totalLaps;
       if (playerCar.towState && playerCar.towState !== 'none') {
         this.els.hudPitAlert.classList.remove('hidden');
         this.els.hudPitAlert.classList.add('warn-orange');
@@ -1601,8 +1602,8 @@ export class UIController {
         this.els.hudPitAlert.textContent = 'TANK LEER · ABSCHLEPPWAGEN!';
       } else if (playerCar.tiresRuined) {
         this.els.hudPitAlert.classList.remove('hidden', 'warn-orange');
-        this.els.hudPitAlert.textContent = '🛞 REIFEN KAPUTT · SPEED-LIMIT!';
-      } else if (tire < 25 || fuel < 25) {
+        this.els.hudPitAlert.textContent = onFinalLap ? '🛞 REIFEN KAPUTT · ZIEL LINIE!' : '🛞 REIFEN KAPUTT · SPEED-LIMIT!';
+      } else if (!onFinalLap && (tire < 25 || fuel < 25)) {
         this.els.hudPitAlert.classList.remove('hidden');
         this.els.hudPitAlert.classList.toggle('warn-orange', tire >= 14 && fuel >= 14);
         this.els.hudPitAlert.textContent =

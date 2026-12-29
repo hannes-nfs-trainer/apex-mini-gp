@@ -258,8 +258,10 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const isCurb = q.surface === 'curb';
 
   // Smooth Pit Lane Entry Trigger (captures exact entry offset -> ZERO lateral snap or nose jerk!)
-  const canPit = !car.finished && !car.hasPittedThisLap && car.lap >= 1 && car.lap <= totalLaps;
-  if (canPit && (pitStopsEnabled || car.isPlayer)) {
+  // Blocked on the player's FINAL LAP so you can NEVER accidentally enter the pits right before the finish line and lose!
+  const isPlayerFinalLap = car.isPlayer && totalLaps < 900 && car.lap >= totalLaps;
+  const canPit = !car.finished && !car.hasPittedThisLap && car.lap >= 1 && car.lap <= totalLaps && !isPlayerFinalLap;
+  if (canPit && pitStopsEnabled) {
     const pit = q.pitInfo;
     const nearPitEntry = pit.index >= 1 && pit.index <= 30 && pit.dist < track.pitHalfWidth + 1.5;
     const enteringManually =
@@ -720,6 +722,30 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   // Continuous 3D guardrail barrier containment (ALWAYS enforced even after hitting a trackside bollard!)
   const postQ = queryTrackSurface(track, car.x, car.z, car.trackIndex);
   car.trackIndex = postQ.index;
+
+  // On the player's FINAL LAP (or when Pit Stops are disabled), keep the pit-entry mouth softly sealed
+  // so drifting slightly north before the finish line guides you straight to the checkered flag instead of into the pit wall!
+  if (car.isPlayer && (isPlayerFinalLap || !pitStopsEnabled) && postQ.lateral < 0 && !postQ.onBranch) {
+    const inPitMouthX =
+      car.x > track.pitSamples[0].x - 14 && car.x < track.pitSamples[track.pitSamples.length - 1].x + 14;
+    if (inPitMouthX) {
+      const s0 = track.samples[postQ.index];
+      const closedNorthLim = (s0.wallOffNeg ?? track.wallOffset) - 1.48;
+      const pen = -postQ.lateral - closedNorthLim;
+      if (pen > 0) {
+        car.x += s0.nx * pen;
+        car.z += s0.nz * pen;
+        const vn = car.vx * s0.nx + car.vz * s0.nz;
+        if (vn < 0) {
+          car.vx -= vn * s0.nx;
+          car.vz -= vn * s0.nz;
+          car.vx *= 0.96;
+          car.vz *= 0.96;
+          car.speed = car.vx * nFwdX + car.vz * nFwdZ;
+        }
+      }
+    }
+  }
 
   if (postQ.wallHit) {
     // Exact zero-overshoot flush containment along the continuous barrier wall

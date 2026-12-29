@@ -827,8 +827,9 @@ class ApexMiniGP {
     if (p.boostEvent) {
       this.audio.playBoost(p.boostEvent);
     }
-    // F1 Team Radio alerts for Ruined Tires (Speed Limit + No Drift) & Critical <25%!
-    if (opts.pitStopsEnabled && p.pitState === 'none' && p.towState === 'none') {
+    // F1 Team Radio alerts for Ruined Tires & Critical <25% (suppressed on the Final Lap -> race straight to the finish!)
+    const onFinalLap = opts.totalLaps < 900 && p.lap >= opts.totalLaps;
+    if (opts.pitStopsEnabled && !onFinalLap && p.pitState === 'none' && p.towState === 'none') {
       if (p.tiresRuined && !this.radioRuinedWarned) {
         this.radioRuinedWarned = true;
         this.audio.playRadioBeep();
@@ -1026,6 +1027,7 @@ class ApexMiniGP {
     this._renderExtras.weather = this.weather;
     this._renderExtras.rivalDriverId = this.rivalDriverId;
     this._renderExtras.ghostPose = ghostPose;
+    this._renderExtras.isFinalLap = this.sessionMode === 'race' && this.playerCar && this.playerCar.lap >= (this.saveData.settings.totalLaps || 10);
     this.renderer.updateVisuals(this.cars, this.playerCar, this.currentTrack, frameDt, alpha, this._renderExtras);
     this.renderer.render();
 

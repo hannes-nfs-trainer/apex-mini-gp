@@ -3100,15 +3100,16 @@ export class GameRenderer {
       this.pitArrowMaterials[i].opacity = wave;
     }
 
-    // Bobbing green beacon above player's own APEX pit box
+    // Bobbing green beacon above player's own APEX pit box (hidden on the Final Lap!)
     if (this.playerPitBeacon) {
       this.playerPitBeacon.position.y = 5.4 + Math.sin(this.animTime * 5.2) * 0.55;
       this.playerPitBeacon.rotation.y = this.animTime * 2.2;
       const showBeacon =
-        !playerCar ||
-        playerCar.pitState !== 'none' ||
-        playerCar.tireHealth < 45 ||
-        playerCar.fuel < 45;
+        !extras.isFinalLap &&
+        (!playerCar ||
+          playerCar.pitState !== 'none' ||
+          playerCar.tireHealth < 45 ||
+          playerCar.fuel < 45);
       this.playerPitBeacon.visible = showBeacon;
     }
 
