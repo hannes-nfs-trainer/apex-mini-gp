@@ -394,7 +394,7 @@ export const PHYSICS = {
   aeroDragDecel: 3.8,      // Smooth quadratic air resistance at top speed
   reverseMax: 12,
   steerRate: 3.15,         // AI steering authority (kept crisp for tight street hairpins)
-  playerSteerRate: 1.95,   // Calm, planted player steering base rate (zero twitching, agile in hairpins!)
+  playerSteerRate: 2.45,   // Direct, responsive player grip base rate (calmer than 3.15, zero sluggishness!)
   trailBrakeSteerBonus: 0.22, // Weight transfer onto front wheels while braking -> crisp apex turn-in!
   trailBrakeGripBonus: 0.15,  // Extra front bite under trail-braking
   driftSteerBonus: 1.22,   // Flowing rotation when actively drifting

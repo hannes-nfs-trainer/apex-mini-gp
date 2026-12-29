@@ -580,14 +580,14 @@ export class UIController {
     const updateSteerFromX = (clientX) => {
       const rect = steerRail.getBoundingClientRect();
       const center = rect.left + rect.width * 0.5;
-      const halfTravel = Math.max(38, rect.width * 0.46);
+      const halfTravel = Math.max(36, rect.width * 0.44);
       const raw = Math.max(-1, Math.min(1, (clientX - center) / halfTravel));
-      const dead = 0.085;
+      const dead = 0.055;
       let val = 0;
       if (Math.abs(raw) > dead) {
         const norm = (Math.abs(raw) - dead) / (1 - dead);
-        // Ultra-calm progressive curve: surgical fine control across center 60%, full lock cleanly at rail edges!
-        val = Math.sign(raw) * (0.24 * norm + 0.76 * norm * norm * norm);
+        // Direct, responsive progressive curve: immediate feel near center, effortless full-lock drift at edges!
+        val = Math.sign(raw) * (0.58 * norm + 0.42 * norm * norm);
       }
       this.touchState.steerValue = val;
       if (Math.abs(val) < 0.20) {

@@ -434,20 +434,19 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const brkRate = rawBrake > car.smoothBrake ? 15.0 : 18.0;
   car.smoothBrake += (rawBrake - car.smoothBrake) * Math.min(1, dt * brkRate);
 
-  // Speed-adaptive silky steering smoothing (calm on straights, controlled on both keyboard & touch!)
+  // Direct, crisp steering response (zero sluggish lag on keyboard or touch, snappy self-centering!)
   const spdNormSmooth = Math.min(1, Math.abs(fwdSpeed) / PHYSICS.maxSpeed);
   let steerSmoothRate;
   if (!car.isPlayer) {
-    steerSmoothRate = 15.0;
+    steerSmoothRate = 16.0;
   } else {
-    // Digital keyboard gets gentler build-up so short taps make micro-adjustments instead of snapping!
     const baseRate = controls.isAnalogSteer
-      ? (8.6 - spdNormSmooth * 3.4) + car.driftIntensity * 1.8
-      : (6.6 - spdNormSmooth * 2.8) + car.driftIntensity * 1.4;
+      ? (15.5 - spdNormSmooth * 2.5) + car.driftIntensity * 4.0
+      : (13.8 - spdNormSmooth * 2.3) + car.driftIntensity * 4.0;
     if (Math.abs(rawSteer) < 0.05) {
-      steerSmoothRate = baseRate * 1.65; // Crisp, natural self-centering on release
+      steerSmoothRate = baseRate * 1.45; // Instant, clean self-centering on release
     } else if (rawSteer * car.smoothSteer < 0) {
-      steerSmoothRate = baseRate * 1.48; // Smooth, controlled counter-steer
+      steerSmoothRate = baseRate * 1.55; // Razor-sharp counter-steer & S-curve flicks
     } else {
       steerSmoothRate = baseRate;
     }
@@ -459,14 +458,14 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const steer = car.smoothSteer;
 
   // Drift Triggering:
-  // - In GRIP mode: clean, pure grip line — Drift activates ONLY via explicit Drift input (Shift / Brake-Slide / Brake+Gas / Tap-Drift)!
-  // - In DRIFT mode: effortless automatic power-sliding in corners once steer > 0.44!
+  // - Moderate steering (< 0.72) stays in calm, direct Grip for clean straights & sweepers
+  // - Full steering lock (> 0.72) OR explicit Drift (Shift / Brake-Slide / Brake+Gas) smoothly carves into Drift!
+  // - In Drift-Modus, auto-drifts even earlier (> 0.36)!
   const firmCornerPush =
     car.isPlayer &&
-    handlingMode === 'drift' &&
-    fwdSpeed > 18 &&
-    Math.abs(steer) > 0.44 &&
-    (throttle > 0.25 || brake > 0.12);
+    fwdSpeed > 16 &&
+    Math.abs(steer) > (handlingMode === 'drift' ? 0.36 : 0.72) &&
+    (throttle > 0.20 || brake > 0.10);
   const driftRequested =
     !isOffroad &&
     !car.tiresRuined &&
@@ -525,7 +524,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   }
 
   const targetDrift = car.isDrifting ? Math.min(1, (fwdSpeed / PHYSICS.maxSpeed) * 1.22) : 0;
-  car.driftIntensity += (targetDrift - car.driftIntensity) * Math.min(1, dt * (car.isDrifting ? 6.5 : 8.2));
+  car.driftIntensity += (targetDrift - car.driftIntensity) * Math.min(1, dt * (car.isDrifting ? 8.8 : 9.5));
 
   // Acceleration / Carbon-Ceramic Braking / Smooth Momentum Coasting + Proportional 3D Slope Top-Speed & Gravity!
   const prevFwdSpeed = fwdSpeed;
@@ -623,13 +622,13 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     let driftBonus;
     let baseSteerRate;
     if (car.isPlayer) {
-      baseSteerRate = (PHYSICS.playerSteerRate || 1.95) * playerSteerSens;
-      // Calm, progressive curve: 82% at 100 km/h -> 70% at 150 km/h -> 34% at 300 km/h (zero high-speed twitch!)
-      const gripStability = 1 - Math.min(0.66, Math.pow(speedNorm, 1.15) * 0.66);
-      // Drifting gently opens turn-in without snapping or over-rotating!
-      const driftUnlock = Math.max(gripStability, 0.58);
-      effectiveStability = gripStability + (driftUnlock - gripStability) * car.driftIntensity * 0.44;
-      driftBonus = 1 + 0.22 * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
+      baseSteerRate = (PHYSICS.playerSteerRate || 2.45) * playerSteerSens;
+      // Direct, calm Grip curve on straights & sweepers (~22% calmer than v45 at partial steer)
+      const gripStability = 1 - Math.min(0.62, Math.pow(speedNorm, 1.25) * 0.62);
+      // Full-lock / Drift unlocks strong apex bite so you carve cleanly around EVERY tight hairpin!
+      const driftUnlock = Math.max(gripStability, 0.88);
+      effectiveStability = gripStability + (driftUnlock - gripStability) * car.driftIntensity * 0.85;
+      driftBonus = 1 + 0.56 * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
     } else {
       baseSteerRate = PHYSICS.steerRate;
       effectiveStability = 1 - Math.min(0.42, Math.pow(speedNorm, 1.35) * 0.42);
@@ -642,10 +641,10 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     targetYawRate =
       -steer * baseSteerRate * (upg ? upg.steerMul : 1.0) * speedFactor * effectiveStability * trailBrakeTurnBonus * wornSteerPenalty * driftBonus * dirSign;
   }
-  // Speed-adaptive silky angular-velocity damping (ultra-calm at high speed, predictable in hairpins!)
+  // Direct, snappy angular-velocity response (zero floaty lag, instant corner turn-in & exit!)
   const yawDampRate = !car.isPlayer
-    ? 17.5
-    : (12.0 - Math.min(1, absSpeed / PHYSICS.maxSpeed) * 3.6) + car.driftIntensity * 2.0;
+    ? 18.0
+    : (19.0 - Math.min(1, absSpeed / PHYSICS.maxSpeed) * 2.5) + car.driftIntensity * 4.0;
   car.yawRate += (targetYawRate - car.yawRate) * (1 - Math.exp(-yawDampRate * dt));
   car.heading = wrapAngle(car.heading + car.yawRate * dt);
 
@@ -683,7 +682,9 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   if (isOffroad) grip *= track.offroadGrip;
   if (isCurb) grip *= wetness > 0.25 ? 0.84 : 0.93;
   if (car.driftIntensity > 0.08) {
-    const driftFactor = track.theme === 'garage' ? PHYSICS.driftGripFactor * 0.90 : PHYSICS.driftGripFactor;
+    // Player drifts keep strong corner-carving lateral bite (0.50) so drifting pulls cleanly AROUND the apex instead of sliding wide into walls!
+    const baseDriftGrip = car.isPlayer ? 0.50 : PHYSICS.driftGripFactor;
+    const driftFactor = track.theme === 'garage' ? baseDriftGrip * 0.90 : baseDriftGrip;
     grip *= 1 - (1 - driftFactor) * car.driftIntensity;
   }
 
