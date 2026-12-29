@@ -96,13 +96,16 @@ export class GameRenderer {
     this._lastWetVisual = -1;
     this._lastCloudVisual = -1;
 
-    // Cinematic Track Flyover & Intro-to-Grid swoop camera state
+    // Cinematic Track Flyover & Mario-Kart Wide Scenic Intro state
     this.flyoverActive = false;
     this._flyPos = new THREE.Vector3();
     this._flyLook = new THREE.Vector3();
     this._flyDesiredPos = new THREE.Vector3();
     this._flyDesiredLook = new THREE.Vector3();
     this._flyInitialized = false;
+    this._savedFlyFog = null;
+    this._introShots = [];
+    this._introTotalDur = 8.6;
     this._transStartPos = new THREE.Vector3();
     this._transStartLook = new THREE.Vector3();
     this._transEndPos = new THREE.Vector3();
@@ -4123,8 +4126,218 @@ export class GameRenderer {
     if (this.rainMesh) this.rainMesh.visible = false;
     if (this.rivalMarker) this.rivalMarker.visible = false;
     if (this.playerPitBeacon) this.playerPitBeacon.visible = false;
-    this.camera.far = 1280;
+    if (this.scene.fog && !this._savedFlyFog) {
+      this._savedFlyFog = { near: this.scene.fog.near, far: this.scene.fog.far };
+      this.scene.fog.near = 520;
+      this.scene.fog.far = 1620;
+    }
+    this.camera.far = 1750;
     this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Builds 3 Mario-Kart-style WIDE, FAR-AWAY scenic hero shots showcasing ONLY the best-looking
+   * signature sections & landmarks of this specific circuit (plus the Starting Grid finale!).
+   */
+  prepareRaceIntroShots(track, playerCar) {
+    this._introShots = [];
+    if (!track || !track.samples || track.samples.length === 0) return 8.6;
+
+    const samples = track.samples;
+    const n = samples.length;
+    const isGarage = track.theme === 'garage';
+
+    const makeSafeCamPos = (x, y, z, minAboveRoad, roadY) => {
+      const gY = isGarage ? -1.6 : getTerrainHeight(track, x, z);
+      const safeY = Math.max(y, roadY + minAboveRoad, gY + 26);
+      return new THREE.Vector3(x, safeY, z);
+    };
+
+    // Helper: pick highest-drama scenic sample on the track (elevation, hairpins, tunnels, branches!)
+    const scoreSample = (idx) => {
+      const s = samples[idx];
+      if (s.u < 0.11 || s.u > 0.89) return -999; // reserve start straight for Shot 3!
+      let sc = (s.y || 0) * 2.1 + Math.abs(s.slope || 0) * 48 + Math.abs(s.smoothCurvature ?? s.curvature ?? 0) * 720;
+      if (track.tunnelRange && s.u >= track.tunnelRange[0] && s.u <= track.tunnelRange[1]) sc += 32;
+      if (track.branches && track.branches.length > 0) {
+        for (const br of track.branches) {
+          if (Math.abs(s.u - br.startU) < 0.05 || Math.abs(s.u - br.endU) < 0.05) sc += 26;
+        }
+      }
+      return sc;
+    };
+
+    let bestA = Math.floor(n * 0.35);
+    let bestScoreA = -Infinity;
+    for (let i = 0; i < n; i += 4) {
+      const sc = scoreSample(i);
+      if (sc > bestScoreA) {
+        bestScoreA = sc;
+        bestA = i;
+      }
+    }
+    const pA = samples[bestA];
+
+    let bestB = Math.floor(n * 0.66);
+    let bestScoreB = -Infinity;
+    for (let i = 0; i < n; i += 4) {
+      const s = samples[i];
+      if (Math.hypot(s.x - pA.x, s.z - pA.z) < 165) continue;
+      const sc = scoreSample(i);
+      if (sc > bestScoreB) {
+        bestScoreB = sc;
+        bestB = i;
+      }
+    }
+    const pB = samples[bestB];
+
+    // Hand-curated signature showpiece centers for flagship circuits (fall back to auto-scored peaks!)
+    const heroCatalog = {
+      stelvio: [
+        { label: 'SCHLUCHTBRÜCKE & ZWEI GIPFEL', look: [0, 44, -62], dist: 145, h: 74, az0: 0.45, az1: -0.35 },
+        { label: 'ALPEN-SERPENTINEN & TUNNEL', look: [-150, 18, 25], dist: 135, h: 68, az0: -0.55, az1: 0.25 }
+      ],
+      volcano_caldera: [
+        { label: 'GLÜHENDE MAGMA-KALDERA', look: [-85, 10, -175], dist: 165, h: 86, az0: 0.55, az1: -0.40 },
+        { label: 'KRATERRAND & OBSIDIAN-ESSES', look: [265, 26, -75], dist: 150, h: 78, az0: 0.15, az1: -0.60 }
+      ],
+      arctic_glacier: [
+        { label: 'POLARLICHT & EISTUNNEL', look: [-90, 28, -265], dist: 165, h: 66, az0: 0.48, az1: -0.42 },
+        { label: '200° GLETSCHER-DRIFT-BOWL', look: [335, 14, 75], dist: 150, h: 76, az0: -0.20, az1: 0.55 }
+      ],
+      hyper_speedway: [
+        { label: 'NACHT-STADION & INFIELD', look: [35, 6, -95], dist: 175, h: 92, az0: -0.52, az1: 0.45 },
+        { label: 'HIGH-SPEED STEILKURVE', look: [380, 14, 45], dist: 155, h: 78, az0: -0.15, az1: 0.55 }
+      ],
+      mt_fuji_touge: [
+        { label: 'FUJI-GIPFELKAMM & KIRSCHBLÜTEN', look: [45, 34, -230], dist: 160, h: 82, az0: 0.50, az1: -0.45 },
+        { label: 'TOUGE-SERPENTINEN', look: [-310, 14, 10], dist: 145, h: 74, az0: -0.55, az1: 0.25 }
+      ],
+      dubai_skybridge: [
+        { label: 'SKYLINE-VIADUKT & NEON-TUNNEL', look: [30, 18, -210], dist: 160, h: 80, az0: 0.48, az1: -0.42 },
+        { label: 'MARINA-HAFEN & SCHIKANEN', look: [285, 14, 75], dist: 145, h: 74, az0: -0.15, az1: 0.55 }
+      ],
+      grand_canyon_mega: [
+        { label: 'OASEN-SCHLUCHT & MESA-GRAT', look: [-75, 8, -175], dist: 168, h: 86, az0: 0.52, az1: -0.42 },
+        { label: 'RED-ROCK-PLATEAU', look: [320, 26, -30], dist: 152, h: 78, az0: 0.15, az1: -0.55 }
+      ],
+      monaco: [
+        { label: 'CASINO-BERG & FAIRMONT-KEHRE', look: [pA.x, pA.y, pA.z], dist: 132, h: 72, az0: 0.48, az1: -0.38 },
+        { label: 'MONACO-TUNNEL & HAFEN', look: [pB.x, pB.y, pB.z], dist: 136, h: 70, az0: -0.42, az1: 0.36 }
+      ],
+      spa: [
+        { label: 'EAU ROUGE & RAIDILLON', look: [pA.x, pA.y, pA.z], dist: 148, h: 76, az0: 0.45, az1: -0.40 },
+        { label: 'ARDENNEN-PANORAMA', look: [pB.x, pB.y, pB.z], dist: 148, h: 76, az0: -0.45, az1: 0.38 }
+      ],
+      tokyo_garage: [
+        { label: 'NEON-SPIRALRAMPE & PARKHAUS', look: [pA.x, pA.y, pA.z], dist: 118, h: 66, az0: 0.55, az1: -0.45 },
+        { label: 'OBERDECK-DRIFTKURVEN', look: [pB.x, pB.y, pB.z], dist: 118, h: 64, az0: -0.45, az1: 0.45 }
+      ]
+    };
+
+    const spec = heroCatalog[track.id] || [
+      { label: 'SCHLÜSSEL-KURVEN & PANORAMA', look: [pA.x, pA.y || 0, pA.z], dist: 140, h: 76, az0: 0.50, az1: -0.40 },
+      { label: 'HIGHLIGHT-SEKTOR', look: [pB.x, pB.y || 0, pB.z], dist: 138, h: 74, az0: -0.45, az1: 0.40 }
+    ];
+
+    // Build Shots 1 & 2: Wide, far-away Mario-Kart sweeping crane pans over the two best sections!
+    for (let i = 0; i < 2; i++) {
+      const h = spec[i];
+      const lx = h.look[0];
+      const ly = h.look[1] || 0;
+      const lz = h.look[2];
+      // Orbit smoothly along the southern hemisphere (az around 0 -> camera south looking north over landmarks!)
+      const p0x = lx + Math.sin(h.az0) * h.dist;
+      const p0z = lz + Math.cos(h.az0) * h.dist;
+      const p1x = lx + Math.sin(h.az1) * h.dist;
+      const p1z = lz + Math.cos(h.az1) * h.dist;
+      const startPos = makeSafeCamPos(p0x, ly + h.h, p0z, 46, ly);
+      const endPos = makeSafeCamPos(p1x, ly + h.h * 0.92, p1z, 42, ly);
+      const lookStart = new THREE.Vector3(lx + Math.sin(h.az0) * -14, ly + 2.5, lz);
+      const lookEnd = new THREE.Vector3(lx + Math.sin(h.az1) * -14, ly + 2.5, lz);
+      this._introShots.push({
+        label: h.label,
+        duration: 2.9,
+        fov: 42,
+        startPos,
+        endPos,
+        lookStart,
+        lookEnd
+      });
+    }
+
+    // Build Shot 3: Wide Mario-Kart Starting-Grid Showcase sweeping gracefully across all 8 F1 cars!
+    const gx = playerCar ? playerCar.x : samples[0].x;
+    const gy = playerCar ? (playerCar.y || 0) : (samples[0].y || 0);
+    const gz = playerCar ? playerCar.z : samples[0].z;
+    const gridStartPos = makeSafeCamPos(gx + 88, gy + 66, gz + 94, 42, gy);
+    const gridEndPos = makeSafeCamPos(gx - 28, gy + 58, gz + 62, 38, gy);
+    this._introShots.push({
+      label: 'STARTAUFSTELLUNG',
+      duration: 2.8,
+      fov: 43,
+      startPos: gridStartPos,
+      endPos: gridEndPos,
+      lookStart: new THREE.Vector3(gx + 18, gy + 1.2, gz),
+      lookEnd: new THREE.Vector3(gx, gy + 0.8, gz)
+    });
+
+    this._introTotalDur = this._introShots.reduce((acc, s) => acc + s.duration, 0);
+    return this._introTotalDur;
+  }
+
+  /**
+   * Renders the Mario-Kart-style 3-shot wide panoramic Pre-Race Intro!
+   */
+  renderRaceIntroShowcase(track, elapsedSec, dt) {
+    if (!track || this._introShots.length === 0) return null;
+    this.animTime += dt;
+    if (this.waterMesh) {
+      this.waterMesh.position.y = -0.32 + Math.sin(this.animTime * 2.1) * 0.06;
+    }
+    if (this.ferrisWheel) {
+      this.ferrisWheel.rotation.z = this.animTime * 0.22;
+    }
+    for (let i = 0; i < this.pitArrowMaterials.length; i++) {
+      this.pitArrowMaterials[i].opacity = 0.42 + 0.58 * Math.sin(this.animTime * 6.5 - i * 1.15);
+    }
+
+    let accum = 0;
+    let shotIdx = this._introShots.length - 1;
+    let localT = 1;
+    for (let i = 0; i < this._introShots.length; i++) {
+      const sh = this._introShots[i];
+      if (elapsedSec <= accum + sh.duration || i === this._introShots.length - 1) {
+        shotIdx = i;
+        localT = Math.max(0, Math.min(1, (elapsedSec - accum) / Math.max(0.1, sh.duration)));
+        break;
+      }
+      accum += sh.duration;
+    }
+
+    const shot = this._introShots[shotIdx];
+    // Silky sine-smoothed crane dolly pan (glides gracefully without harsh starts/stops!)
+    const ease = 0.5 - 0.5 * Math.cos(localT * Math.PI);
+    const smoothT = localT * 0.55 + ease * 0.45;
+
+    this._flyPos.lerpVectors(shot.startPos, shot.endPos, smoothT);
+    this._flyLook.lerpVectors(shot.lookStart, shot.lookEnd, smoothT);
+
+    if (Math.abs(this.camera.fov - shot.fov) > 0.06) {
+      this.camera.fov = shot.fov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.camera.position.copy(this._flyPos);
+    this.camera.lookAt(this._flyLook);
+    this.render();
+
+    return {
+      shotIndex: shotIdx,
+      shotCount: this._introShots.length,
+      shotLabel: shot.label,
+      progress: Math.max(0, Math.min(1, elapsedSec / Math.max(0.1, this._introTotalDur)))
+    };
   }
 
   startFlyoverToGridTransition(playerCar) {
@@ -4189,6 +4402,11 @@ export class GameRenderer {
     this.carGroup.visible = true;
     this.skidMesh.visible = true;
     this.particleMesh.visible = true;
+    if (this.scene.fog && this._savedFlyFog) {
+      this.scene.fog.near = this._savedFlyFog.near;
+      this.scene.fog.far = this._savedFlyFog.far;
+      this._savedFlyFog = null;
+    }
     this.camera.fov = 44;
     this.camera.far = 850;
     this.camera.updateProjectionMatrix();

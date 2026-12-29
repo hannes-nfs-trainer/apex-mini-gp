@@ -1457,7 +1457,13 @@ export class UIController {
       this.els.flyoverLen.textContent = `${km} km`;
     }
     if (this.els.flyoverAlt) {
-      this.els.flyoverAlt.classList.toggle('hidden', !track.hasElevation);
+      this.els.flyoverAlt.classList.toggle('hidden', isIntro || !track.hasElevation);
+    }
+    if (this.els.flyoverPct) {
+      this.els.flyoverPct.classList.toggle('hidden', isIntro);
+    }
+    if (this.els.btnFlyoverIntroCam) {
+      this.els.btnFlyoverIntroCam.classList.toggle('hidden', isIntro);
     }
     const hasBranches = Array.isArray(track.branches) && track.branches.length > 0;
     if (this.els.btnFlyoverBranch) {
@@ -1500,6 +1506,22 @@ export class UIController {
     const pct = Math.round(u * 100);
     const sector = u < 0.333 ? 1 : u < 0.666 ? 2 : 3;
     const c = this._flyCache;
+
+    if (flyState.isRaceIntro && liveInfo && liveInfo.shotLabel) {
+      const shotTxt = `📍 ${liveInfo.shotIndex + 1} / ${liveInfo.shotCount} · ${liveInfo.shotLabel}`;
+      if (c.shotTxt !== shotTxt) {
+        c.shotTxt = shotTxt;
+        if (this.els.flyoverSector) this.els.flyoverSector.textContent = shotTxt;
+      }
+      if (this.els.flyoverIntroFill) {
+        const fillPct = Math.round((liveInfo.progress || 0) * 100);
+        if (c.fillPct !== fillPct) {
+          c.fillPct = fillPct;
+          this.els.flyoverIntroFill.style.width = `${fillPct}%`;
+        }
+      }
+      return;
+    }
 
     if (c.pct !== pct) {
       c.pct = pct;

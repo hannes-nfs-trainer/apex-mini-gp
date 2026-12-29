@@ -1568,6 +1568,147 @@ export class SoundEngine {
     this.crowdCheerLevel = Math.max(this.crowdCheerLevel, Math.min(1.1, strength));
   }
 
+  /**
+   * Mario-Kart / F1 Grand Prix Broadcast Intro Fanfare as the wide scenic track preview opens!
+   */
+  playRaceIntroFanfare() {
+    if (!this.unlocked || !this.ctx || !this.enabled) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    const now = this.ctx.currentTime;
+    this.triggerCrowdCheer(0.55);
+
+    // Bright heroic ascending Grand Prix fanfare motif (D4 -> F4 -> A4 -> C5 -> D5!)
+    const notes = [
+      { f: 293.66, t: 0.00, d: 0.28, v: 0.09 },
+      { f: 349.23, t: 0.18, d: 0.28, v: 0.095 },
+      { f: 440.00, t: 0.36, d: 0.32, v: 0.105 },
+      { f: 523.25, t: 0.56, d: 0.34, v: 0.105 },
+      { f: 587.33, t: 0.78, d: 0.95, v: 0.125 }
+    ];
+    for (const n of notes) {
+      const t0 = now + n.t;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(n.f, t0);
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(n.f * 3.8, t0);
+      flt.frequency.exponentialRampToValueAtTime(n.f * 1.9, t0 + n.d);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0005, t0);
+      g.gain.linearRampToValueAtTime(n.v, t0 + 0.035);
+      g.gain.exponentialRampToValueAtTime(0.0005, t0 + n.d);
+      osc.connect(flt);
+      flt.connect(g);
+      g.connect(this.musicDryBus);
+      g.connect(this.musicRevBus);
+      osc.start(t0);
+      osc.stop(t0 + n.d + 0.04);
+    }
+
+    // Warm resonant low brass cushion (D3 + A3)
+    [146.83, 220.0].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0005, now);
+      g.gain.linearRampToValueAtTime(idx === 0 ? 0.11 : 0.075, now + 0.20);
+      g.gain.exponentialRampToValueAtTime(0.0005, now + 1.85);
+      osc.connect(g);
+      g.connect(this.musicDryBus);
+      g.connect(this.musicRevBus);
+      osc.start(now);
+      osc.stop(now + 1.90);
+    });
+  }
+
+  /**
+   * Exhilarating Transition-to-Start Sound (plays as camera swoops down onto the Starting Grid!):
+   * Rising heroic chord swell + F1 engines igniting on the grid -> lands seamlessly into the 5 Start Lights!
+   */
+  playRaceIntroToGridSound(durationSec = 0.85) {
+    if (!this.unlocked || !this.ctx || !this.enabled) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    const now = this.ctx.currentTime;
+    const dur = Math.max(0.45, Math.min(1.2, durationSec));
+
+    // 1) Crisp ascending Mario-Kart / F1 grid-ready arpeggio + brass swell leading straight into Beat 1!
+    const arp = [293.66, 369.99, 440.00, 587.33]; // D4 -> F#4 -> A4 -> D5 triumphant lift!
+    arp.forEach((freq, idx) => {
+      const t0 = now + idx * (dur * 0.16);
+      const osc = this.ctx.createOscillator();
+      osc.type = idx === arp.length - 1 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0008, t0);
+      g.gain.linearRampToValueAtTime(idx === arp.length - 1 ? 0.14 : 0.095, t0 + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + (idx === arp.length - 1 ? 0.52 : 0.24));
+      osc.connect(g);
+      g.connect(this.sfxDryBus);
+      g.connect(this.sfxRevBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.56);
+    });
+
+    // 2) Cinematic camera-swoop air whoosh + F1 Grid Engine Ignition Rev!
+    if (this.pinkNoiseBuffer) {
+      const whoosh = this.ctx.createBufferSource();
+      whoosh.buffer = this.pinkNoiseBuffer;
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(220, now);
+      flt.frequency.exponentialRampToValueAtTime(1180, now + dur * 0.72);
+      flt.frequency.exponentialRampToValueAtTime(340, now + dur);
+      flt.Q.value = 1.9;
+      const wg = this.ctx.createGain();
+      wg.gain.setValueAtTime(0.001, now);
+      wg.gain.linearRampToValueAtTime(0.14, now + dur * 0.55);
+      wg.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.04);
+      whoosh.connect(flt);
+      flt.connect(wg);
+      wg.connect(this.sfxDryBus);
+      whoosh.start(now);
+      whoosh.stop(now + dur + 0.08);
+
+      // F1 grid engine rev-up as all 8 cars come into focus!
+      const eng = this.ctx.createBufferSource();
+      eng.buffer = this.pinkNoiseBuffer;
+      const eFlt = this.ctx.createBiquadFilter();
+      eFlt.type = 'bandpass';
+      eFlt.frequency.setValueAtTime(160, now + dur * 0.20);
+      eFlt.frequency.exponentialRampToValueAtTime(520, now + dur * 0.78);
+      eFlt.frequency.exponentialRampToValueAtTime(240, now + dur + 0.14);
+      eFlt.Q.value = 2.8;
+      const eg = this.ctx.createGain();
+      eg.gain.setValueAtTime(0.001, now + dur * 0.20);
+      eg.gain.linearRampToValueAtTime(0.15, now + dur * 0.65);
+      eg.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.18);
+      eng.connect(eFlt);
+      eFlt.connect(eg);
+      eg.connect(this.engineBus);
+      eng.start(now + dur * 0.20);
+      eng.stop(now + dur + 0.22);
+    }
+
+    // 3) Crisp "GRID READY" harmonic bell landing right as the 5 Start Lights appear!
+    const bellT = now + dur * 0.86;
+    [587.33, 880.0].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, bellT);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0008, bellT);
+      g.gain.linearRampToValueAtTime(idx === 0 ? 0.11 : 0.075, bellT + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0008, bellT + 0.36);
+      osc.connect(g);
+      g.connect(this.sfxDryBus);
+      g.connect(this.sfxRevBus);
+      osc.start(bellT);
+      osc.stop(bellT + 0.40);
+    });
+  }
+
   playStartBeep(isGo = false) {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});

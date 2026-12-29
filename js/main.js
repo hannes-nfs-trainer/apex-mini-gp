@@ -112,6 +112,7 @@ class ApexMiniGP {
       isRaceIntro: false,
       introBadge: null,
       introElapsed: 0,
+      introTotalDur: 8.6,
       transitionTimer: 0,
       transitionDur: 0.85
     };
@@ -482,6 +483,7 @@ class ApexMiniGP {
     this.flyover.transitionTimer = 0;
     this.flyover.transitionDur = 0.85;
     this.renderer.startFlyoverToGridTransition(this.playerCar);
+    this.audio.playRaceIntroToGridSound(this.flyover.transitionDur);
     this.ui.setFlyoverFading(true);
     this.state = 'intro_transition';
   }
@@ -753,7 +755,7 @@ class ApexMiniGP {
       return;
     }
 
-    // Automatic cinematic Pre-Race Broadcast Track Flyover (press Enter anytime for silky grid swoop!)
+    // Automatic Mario-Kart-style Wide Scenic Pre-Race Showcase (3 curated highlight shots -> Start Sound!)
     const trackIdx = Math.max(0, TRACK_DEFS.findIndex((t) => t.id === this.currentTrack.id));
     const introBadge =
       this.championship.mode === 'championship'
@@ -761,7 +763,7 @@ class ApexMiniGP {
         : `STARTPLATZ P${this.playerCar.gridIndex + 1} · ${opts.totalLaps} RD`;
 
     this.flyover.trackIndex = trackIdx;
-    this.flyover.u = 0.015;
+    this.flyover.u = 0;
     this.flyover.paused = false;
     this.flyover.speedMul = 1;
     this.flyover.cameraMode = 'heli';
@@ -775,7 +777,9 @@ class ApexMiniGP {
     }
 
     this.renderer.enterFlyoverMode({ showCars: true });
+    this.flyover.introTotalDur = this.renderer.prepareRaceIntroShots(this.currentTrack, this.playerCar);
     this.audio.setRacingActive(false);
+    this.audio.playRaceIntroFanfare();
     this.ui.clearInputs();
     this.ui.setCountdownLaunchMode(false);
     this.ui.syncFlyoverUI(this.currentTrack, this.flyover, trackIdx, TRACK_DEFS.length, introBadge);
@@ -1190,17 +1194,16 @@ class ApexMiniGP {
 
     if (this.state === 'race_intro') {
       this.flyover.introElapsed = (this.flyover.introElapsed || 0) + frameDt;
-      if (this.currentTrack) {
-        const introDuration = Math.max(12, Math.min(18, (this.currentTrack.totalLength || 1400) / 185));
-        this.flyover.u += frameDt / introDuration;
-        if (this.flyover.u >= 0.985) {
-          this.flyover.u = 0.985;
-          this._beginIntroGridTransition();
-          return;
-        }
+      const totalDur = this.flyover.introTotalDur || 8.6;
+      if (this.flyover.introElapsed >= totalDur) {
+        this._beginIntroGridTransition();
+        return;
       }
-      const liveInfo = this.renderer.renderTrackFlyover(this.currentTrack, this.flyover, frameDt);
-      this.ui.updateFlyoverTelemetry(this.currentTrack, this.flyover, liveInfo, frameDt);
+      const shotInfo = this.renderer.renderRaceIntroShowcase(this.currentTrack, this.flyover.introElapsed, frameDt);
+      if (shotInfo) {
+        this.flyover.u = shotInfo.progress;
+      }
+      this.ui.updateFlyoverTelemetry(this.currentTrack, this.flyover, shotInfo, frameDt);
       return;
     }
 
