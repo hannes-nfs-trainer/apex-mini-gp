@@ -85,6 +85,7 @@ export function createCarState(driver, gridSlot, gridIndex, track = null) {
     tireDrainNorm: 0,      // 0..1 for HUD live wear indicator
     fuelDrainNorm: 0,      // 0..1 for HUD live fuel burn indicator
     inLimpMode: false,
+    tiresRuined: false,    // true when tireHealth <= 12% -> strong speed limit & NO drifting!
 
     // Individual F1 team pit box state machine
     pitState: 'none',      // 'none' | 'entering' | 'servicing' | 'exiting'
@@ -94,6 +95,7 @@ export function createCarState(driver, gridSlot, gridIndex, track = null) {
     pitEntryOffZ: 0,
     pitTimer: 0,
     pitDuration: PHYSICS.pitStopDuration,
+    pitBreakdown: null,
     pitLift: 0,            // 0..1 vertical jack lift animation during tire change
     prevPitLift: 0,
     pitWheelPull: 0,       // 0..1 outward wheel pull-off/mount animation during F1 pit stop
@@ -386,10 +388,21 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     boostAccelMul *= Math.max(0.96, Math.min(1.06, diff.paceMul));
   }
 
-  // Fuel & Limp Mode
+  // Fuel Limp Mode + Ruined Tires Speed Limitation!
   car.inLimpMode = pitStopsEnabled && car.fuel <= 0.01;
+  car.tiresRuined = pitStopsEnabled && car.tireHealth <= 12;
   if (car.inLimpMode) {
     topSpeed *= PHYSICS.limpSpeedFactor;
+  } else if (pitStopsEnabled && car.tireHealth < 25) {
+    if (car.tireHealth <= 12) {
+      // Kaputte Reifen (<= 12%): starke Speed-Limitierung (80% bei 12% -> 52% bei 0%!)
+      const frac = Math.max(0, car.tireHealth / 12);
+      topSpeed *= 0.52 + frac * 0.28;
+    } else {
+      // Kritische Reifen (12..25%): leichte Vor-Drosselung (88% -> 100%)
+      const frac = (car.tireHealth - 12) / 13;
+      topSpeed *= 0.88 + frac * 0.12;
+    }
   }
 
   if (isOffroad) {
@@ -434,7 +447,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const brake = car.smoothBrake;
   const steer = car.smoothSteer;
 
-  // Natural & Effortless Drift Triggering (manual drift, firm corner push on phone/desktop, or Drift Mode!)
+  // Natural & Effortless Drift Triggering — BLOCKED when tires are ruined (<= 12%)!
   const firmCornerPush =
     car.isPlayer &&
     fwdSpeed > 18 &&
@@ -442,6 +455,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     (throttle > 0.25 || brake > 0.12);
   const driftRequested =
     !isOffroad &&
+    !car.tiresRuined &&
     fwdSpeed > 15 &&
     Math.abs(steer) > 0.20 &&
     (Boolean(controls.drift) || firmCornerPush);
@@ -451,9 +465,13 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   car.steerAngle += (steer * 0.52 - car.steerAngle) * Math.min(1, dt * 18);
 
   // Continuous Progressive Drift Charging (0..3.0) -> Instant Auto-Fired Boost on Drift Exit!
-  // The longer you hold the drift, the stronger & longer the exit boost becomes (+14% Mini -> +25% Super -> +35% Ultra)!
+  // With ruined tires (<= 12%), drifting & drift-boost charging are disabled!
   const wasDrifting = car.isDrifting;
-  if (driftRequested) {
+  if (car.tiresRuined) {
+    car.isDrifting = false;
+    car.driftGraceTimer = 0;
+    car.driftCharge = 0;
+  } else if (driftRequested) {
     car.isDrifting = true;
     car.driftGraceTimer = 0.13;
     const garageBoost = track.theme === 'garage' ? 1.15 : 1.0;
@@ -1010,6 +1028,9 @@ function stepTowSequence(car, track, raceTime, dt, totalLaps) {
 
     // Delivered cleanly to Team Pit Box -> detach tow truck & hand off to F1 Pit Crew!
     if (car.pitS >= box.pitS - 0.6) {
+      const pitCalc = computeDynamicPitDuration(car, upg);
+      car.pitDuration = pitCalc.total;
+      car.pitBreakdown = pitCalc;
       car.towState = 'none';
       car.towEvent = 'delivered';
       car.pitState = 'servicing';
@@ -1029,6 +1050,39 @@ function stepTowSequence(car, track, raceTime, dt, totalLaps) {
 }
 
 /**
+ * Dynamic Convex Proportional Pit-Stop Duration:
+ * - Clean car (0% damage) is significantly faster (up to -2.4s saved vs heavily damaged car!)
+ * - Strictly convex curve per wear/fuel % -> 2x 50% stops (~3.04s total) are MUCH faster than 1x 100% stop (~5.74s)!
+ * - Scales cleanly with Garage Pit-Crew upgrade level.
+ */
+export function computeDynamicPitDuration(car, upg = null) {
+  const crewScale = upg ? Math.max(0.45, upg.pitDuration / PHYSICS.pitStopDuration) : 1.0;
+  const tireLoss = Math.max(0, Math.min(1, (100 - (car.tireHealth ?? 100)) / 100));
+  const changingCompound = Boolean(car.nextPitCompound && car.nextPitCompound !== car.tireCompound);
+  const effTireWork = changingCompound ? Math.max(tireLoss, 0.25) : tireLoss;
+  const fuelLoss = Math.max(0, Math.min(1, (100 - (car.fuel ?? 100)) / 100));
+  const dmg = Math.max(0, Math.min(1, car.damage || 0));
+
+  const tBase = 0.24 * crewScale;
+  const tTire = (0.35 * effTireWork + 2.55 * Math.pow(effTireWork, 2.35)) * crewScale;
+  const tFuel = (0.30 * fuelLoss + 2.30 * Math.pow(fuelLoss, 2.35)) * crewScale;
+  const tDamage = dmg > 0.02 ? (0.45 * dmg + 1.95 * Math.pow(dmg, 1.8)) * crewScale : 0;
+  const total = Math.max(0.40, tBase + tTire + tFuel + tDamage);
+
+  return {
+    total,
+    tBase,
+    tTire,
+    tFuel,
+    tDamage,
+    tireLossPct: Math.round(tireLoss * 100),
+    fuelLossPct: Math.round(fuelLoss * 100),
+    damagePct: Math.round(dmg * 100),
+    isClean: dmg <= 0.04
+  };
+}
+
+/**
  * Real Formula 1 pit lane sequence:
  * Fast lane -> diagonal pull-in to THIS car's own team pit box -> jack-up & crew service -> pull-out to fast lane -> exit
  */
@@ -1043,13 +1097,16 @@ function stepPitSequence(car, track, raceTime, dt, totalLaps, upg = null) {
   car.driftBoostTimer = 0;
   car.slipstreamCharge = 0;
   car.slipstreamBoostTimer = 0;
-  snapCarToTrackSurface(car, track);
   car.tireDrainNorm = 0;
   car.fuelDrainNorm = 0;
 
-  const pitDuration = upg ? upg.pitDuration : PHYSICS.pitStopDuration;
   const pitSpeed = upg ? upg.pitSpeedLimit : PHYSICS.pitSpeedLimit;
-  car.pitDuration = pitDuration;
+  if (car.pitState === 'entering') {
+    const preview = computeDynamicPitDuration(car, upg);
+    car.pitDuration = preview.total;
+    car.pitBreakdown = preview;
+  }
+  const pitDuration = car.pitDuration || PHYSICS.pitStopDuration;
 
   const box = track.pitBoxes[car.pitSlot] || track.pitBoxes[0];
   const pullInDist = 20;  // Smooth cinematic diagonal turn-in from fast lane to team pit bay
@@ -1116,6 +1173,9 @@ function stepPitSequence(car, track, raceTime, dt, totalLaps, upg = null) {
     car.vz = Math.cos(car.heading) * car.speed;
 
     if (car.pitS >= box.pitS - 0.35) {
+      const pitCalc = computeDynamicPitDuration(car, upg);
+      car.pitDuration = pitCalc.total;
+      car.pitBreakdown = pitCalc;
       car.pitState = 'servicing';
       car.pitTimer = 0;
       car.pitStartTire = car.tireHealth;

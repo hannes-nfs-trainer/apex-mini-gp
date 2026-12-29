@@ -1243,6 +1243,9 @@ export class UIController {
       badge.classList.remove('hidden');
       badge.classList.add('boost-slip');
       badge.textContent = '⚡ SLINGSHOT BOOST +16%!';
+    } else if (playerCar.tiresRuined && Math.abs(playerCar.steerAngle || 0) > 0.16 && Math.abs(playerCar.speed || 0) > 10) {
+      badge.classList.remove('hidden');
+      badge.textContent = '🛞 REIFEN KAPUTT · KEIN DRIFT!';
     } else if (playerCar.isDrifting && playerCar.driftIntensity > 0.16) {
       badge.classList.remove('hidden');
       const pct = Math.min(100, Math.round((playerCar.driftCharge / 2.5) * 100));
@@ -1307,6 +1310,9 @@ export class UIController {
       } else if (playerCar.inLimpMode) {
         this.els.hudPitAlert.classList.remove('hidden', 'warn-orange');
         this.els.hudPitAlert.textContent = 'TANK LEER · ABSCHLEPPWAGEN!';
+      } else if (playerCar.tiresRuined) {
+        this.els.hudPitAlert.classList.remove('hidden', 'warn-orange');
+        this.els.hudPitAlert.textContent = '🛞 REIFEN KAPUTT · SPEED-LIMIT!';
       } else if (tire < 25 || fuel < 25) {
         this.els.hudPitAlert.classList.remove('hidden');
         this.els.hudPitAlert.classList.toggle('warn-orange', tire >= 14 && fuel >= 14);

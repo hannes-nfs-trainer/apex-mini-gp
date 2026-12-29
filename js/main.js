@@ -100,6 +100,7 @@ class ApexMiniGP {
     this.lastResult = null;
     this.prevPlayerLap = 1;
     this.radioPitWarned = false;
+    this.radioRuinedWarned = false;
     this.rivalAlertCooldown = 0;
     this.sessionMode = 'race'; // 'race' | 'timetrial' | 'qualifying'
     this.rivalDriverId = null;
@@ -500,6 +501,7 @@ class ApexMiniGP {
     this.playerCar = this.cars.find((c) => c.isPlayer) || this.cars[0];
     this.prevPlayerLap = 1;
     this.radioPitWarned = false;
+    this.radioRuinedWarned = false;
     this.rivalAlertCooldown = 0;
     this.sessionBestLap = Infinity;
     this.launchPos = 0;
@@ -673,14 +675,19 @@ class ApexMiniGP {
     if (p.boostEvent) {
       this.audio.playBoost(p.boostEvent);
     }
-    // F1 Team Radio "Box, Box!" chirp once per stint when tires or fuel dip below 25%
+    // F1 Team Radio alerts for Ruined Tires (Speed Limit + No Drift) & Critical <25%!
     if (opts.pitStopsEnabled && p.pitState === 'none' && p.towState === 'none') {
-      if ((p.tireHealth < 25 || p.fuel < 25) && !this.radioPitWarned) {
+      if (p.tiresRuined && !this.radioRuinedWarned) {
+        this.radioRuinedWarned = true;
+        this.audio.playRadioBeep();
+        this.ui.showBanner('📻 🛞 REIFEN KAPUTT! SPEED-LIMIT & KEIN DRIFT – SOFORT BOX!', 2.6);
+      } else if ((p.tireHealth < 25 || p.fuel < 25) && !this.radioPitWarned) {
         this.radioPitWarned = true;
         this.audio.playRadioBeep();
         this.ui.showBanner('📻 BOX, BOX! REIFEN / TANK KRITISCH', 2.0);
       } else if (p.tireHealth > 50 && p.fuel > 50) {
         this.radioPitWarned = false;
+        this.radioRuinedWarned = false;
       }
     }
     // Team Radio Rival Proximity Alert ("Rivale direkt vor dir!")
@@ -705,13 +712,23 @@ class ApexMiniGP {
     }
     if (p.pitEvent === 'enter') {
       this.audio.playRadioBeep();
-      this.ui.showBanner('BOXENGASSE · REIFEN OBEN WÄHLEN!', 2.0);
+      const est = p.pitBreakdown ? p.pitBreakdown.total.toFixed(1) : p.pitDuration.toFixed(1);
+      const tag = p.pitBreakdown && p.pitBreakdown.isClean ? '✨ CLEAN' : '🔧 SCHADEN';
+      this.ui.showBanner(`BOXENGASSE · ${tag} (~${est}s) · REIFEN WÄHLEN!`, 2.0);
     } else if (p.pitEvent === 'service_start' && p.towEvent !== 'delivered') {
       this.audio.playPitService(p.pitDuration);
-      this.ui.showBanner('APEX CREW · REIFEN, TANKEN & REPARATUR!', Math.max(1.0, p.pitDuration - 0.1));
+      const b = p.pitBreakdown;
+      const durTxt = p.pitDuration.toFixed(1).replace('.', ',');
+      const msg = b && b.isClean
+        ? `✨ CLEAN-STOP · ${durTxt}s (${b.tireLossPct}% REIFEN · ${b.fuelLossPct}% TANK)`
+        : b && b.tDamage > 0.05
+        ? `🔧 REPARATUR-STOP · ${durTxt}s (+${b.tDamage.toFixed(1).replace('.', ',')}s SCHADEN)`
+        : `APEX CREW · ${durTxt}s STOPP!`;
+      this.ui.showBanner(msg, Math.max(1.0, p.pitDuration - 0.05));
     } else if (p.pitEvent === 'service_done') {
       this.audio.playPitGo();
       this.radioPitWarned = false;
+      this.radioRuinedWarned = false;
       const mounted = TIRE_COMPOUNDS[p.tireCompound] || TIRE_COMPOUNDS.soft;
       const repTxt = p.repairedDamage ? ' · 🔧 SCHADEN REPARIERT!' : '';
       this.ui.showBanner(`GRÜN! ${mounted.emoji} ${mounted.label.toUpperCase()}${repTxt}`, 1.8);
