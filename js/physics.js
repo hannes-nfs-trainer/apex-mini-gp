@@ -209,7 +209,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
 
   // Handle F1 Recovery Tow Truck sequence when out of fuel!
   if (car.towState !== 'none') {
-    stepTowSequence(car, track, raceTime, dt, totalLaps);
+    stepTowSequence(car, track, raceTime, dt, totalLaps, upg);
     return;
   }
 
@@ -236,7 +236,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     car.slipstreamCharge = 0;
     car.slipstreamBoostTimer = 0;
     car.isDrifting = false;
-    stepTowSequence(car, track, raceTime, dt, totalLaps);
+    stepTowSequence(car, track, raceTime, dt, totalLaps, upg);
     return;
   }
 
@@ -866,7 +866,7 @@ export function snapCarToTrackSurface(car, track, preQuery = null) {
  * 3. 'towing'     -> tows car briskly along track spline to pit entry (flashing amber lights!)
  * 4. 'pit_towing' -> pulls down F1 pit lane straight into this car's own Team Pit Box & hands off to Pit Crew!
  */
-function stepTowSequence(car, track, raceTime, dt, totalLaps) {
+function stepTowSequence(car, track, raceTime, dt, totalLaps, upg = null) {
   car.inLimpMode = true;
   car.curbRumble = 0;
   car.slipAmount = 0;
