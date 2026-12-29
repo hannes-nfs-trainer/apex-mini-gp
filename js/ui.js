@@ -478,23 +478,23 @@ export class UIController {
     document.addEventListener('gesturestart', prevent, { passive: false });
     document.addEventListener('gesturechange', prevent, { passive: false });
 
-    // Left Thumb: True Proportional Analog Steering Rail (smooth deadzone + precision curve!)
+    // Left Thumb: True Proportional Analog Steering Rail (velvet deadzone + cubic precision curve!)
     const steerPad = this.els.touchSteerPad;
     const steerRail = this.els.touchSteerRail || steerPad;
     const updateSteerFromX = (clientX) => {
       const rect = steerRail.getBoundingClientRect();
       const center = rect.left + rect.width * 0.5;
-      const halfTravel = Math.max(36, rect.width * 0.44);
+      const halfTravel = Math.max(38, rect.width * 0.46);
       const raw = Math.max(-1, Math.min(1, (clientX - center) / halfTravel));
-      const dead = 0.055;
+      const dead = 0.075;
       let val = 0;
       if (Math.abs(raw) > dead) {
         const norm = (Math.abs(raw) - dead) / (1 - dead);
-        // Gentle progressive curve: surgical precision on high-speed sweepers, crisp lock in hairpins
-        val = Math.sign(raw) * Math.pow(norm, 1.22);
+        // Silky cubic-blend curve: ultra-calm precision near center, full lock cleanly at rail edges!
+        val = Math.sign(raw) * (0.36 * norm + 0.64 * norm * norm * norm);
       }
       this.touchState.steerValue = val;
-      if (Math.abs(val) < 0.22) {
+      if (Math.abs(val) < 0.20) {
         this.touchState.tapDriftLatch = false;
       }
       this._syncInputState();

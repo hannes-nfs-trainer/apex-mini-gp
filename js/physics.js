@@ -407,15 +407,23 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const brkRate = rawBrake > car.smoothBrake ? 15.0 : 18.0;
   car.smoothBrake += (rawBrake - car.smoothBrake) * Math.min(1, dt * brkRate);
 
-  let steerSmoothRate = controls.isAnalogSteer ? 16.5 : 10.5;
-  if (Math.abs(rawSteer) < 0.05) {
-    steerSmoothRate = controls.isAnalogSteer ? 19.0 : 15.5; // Crisp, natural self-centering
-  } else if (rawSteer * car.smoothSteer < 0) {
-    steerSmoothRate = controls.isAnalogSteer ? 22.0 : 19.0; // Snappy counter-steer & S-curve flicks
+  // Speed-adaptive silky steering smoothing (eliminates jerky thumb micro-tremors at high speed!)
+  const spdNormSmooth = Math.min(1, Math.abs(fwdSpeed) / PHYSICS.maxSpeed);
+  let steerSmoothRate;
+  if (!car.isPlayer) {
+    steerSmoothRate = 15.0;
+  } else {
+    // Calm & velvety at 250-300 km/h (6.2), agile in slow hairpins (10.5), livelier when drifting!
+    const baseRate = (10.6 - spdNormSmooth * 4.4) + car.driftIntensity * 3.2;
+    if (Math.abs(rawSteer) < 0.05) {
+      steerSmoothRate = baseRate * 1.25; // Clean, gentle self-centering
+    } else if (rawSteer * car.smoothSteer < 0) {
+      steerSmoothRate = baseRate * 1.38; // Smooth, controlled counter-steer
+    } else {
+      steerSmoothRate = baseRate;
+    }
   }
-  // AI already outputs analog steering, so give AI slightly crisper tracking
-  if (!car.isPlayer) steerSmoothRate *= 1.35;
-  car.smoothSteer += (rawSteer - car.smoothSteer) * Math.min(1, dt * steerSmoothRate);
+  car.smoothSteer += (rawSteer - car.smoothSteer) * (1 - Math.exp(-steerSmoothRate * dt));
 
   const throttle = car.smoothThrottle;
   const brake = car.smoothBrake;
@@ -538,25 +546,40 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const targetAccelPitch = Math.max(-0.036, Math.min(0.048, -longAccel * 0.00078));
   car.accelPitch += (targetAccelPitch - car.accelPitch) * Math.min(1, dt * 11);
 
-  // Fluid, Speed-Sensitive Steering + Trail-Braking Front Bite!
-  // Carrying too much speed into a hairpin naturally widens your arc; braking shifts weight onto the front
-  // wheels for sharper, cleaner apex turn-in & earlier throttle exit!
+  // Fluid, Speed-Sensitive Steering + Stronger Drift Turn-In Bite + Trail-Braking!
+  // Faster speed = calmer, wider, more natural steering; entering a Drift opens steering angle & bites harder into the apex!
   const absSpeed = Math.abs(fwdSpeed);
   const trailBrake = brake * Math.min(1, absSpeed / 20);
   let targetYawRate = 0;
   if (absSpeed > 0.35) {
     const speedFactor = fwdSpeed < 0 ? Math.min(1, absSpeed / 5.2) : Math.min(1, absSpeed / 10.5);
     const speedNorm = Math.min(1.15, absSpeed / PHYSICS.maxSpeed);
-    const highSpeedStability = 1 - Math.min(0.42, Math.pow(speedNorm, 1.35) * 0.42);
+
+    let effectiveStability;
+    let driftBonus;
+    if (car.isPlayer) {
+      // Natural speed-sensitive curve: 92% at 60 km/h -> 74% at 150 km/h -> 38% at 300 km/h (calm & non-jerky!)
+      const gripStability = 1 - Math.min(0.62, Math.pow(speedNorm, 1.25) * 0.62);
+      // Drifting smoothly unlocks steering angle + adds strong apex turn-in bite!
+      const driftUnlock = Math.max(gripStability, 0.80);
+      effectiveStability = gripStability + (driftUnlock - gripStability) * car.driftIntensity * 0.68;
+      driftBonus = 1 + 0.44 * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
+    } else {
+      effectiveStability = 1 - Math.min(0.42, Math.pow(speedNorm, 1.35) * 0.42);
+      driftBonus = 1 + (PHYSICS.driftSteerBonus - 1) * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
+    }
+
     const trailBrakeTurnBonus = 1 + PHYSICS.trailBrakeSteerBonus * (upg ? upg.trailBrakeSteerMul : 1.0) * trailBrake;
     const wornSteerPenalty = pitStopsEnabled && car.tireHealth < 25 ? 0.87 : 1.0;
-    const driftBonus = 1 + (PHYSICS.driftSteerBonus - 1) * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
     const dirSign = fwdSpeed >= 0 ? 1 : -1;
     targetYawRate =
-      -steer * PHYSICS.steerRate * (upg ? upg.steerMul : 1.0) * speedFactor * highSpeedStability * trailBrakeTurnBonus * wornSteerPenalty * driftBonus * dirSign;
+      -steer * PHYSICS.steerRate * (upg ? upg.steerMul : 1.0) * speedFactor * effectiveStability * trailBrakeTurnBonus * wornSteerPenalty * driftBonus * dirSign;
   }
-  // Silky angular-velocity damping eliminates choppy digital snap while staying razor-sharp!
-  car.yawRate += (targetYawRate - car.yawRate) * (1 - Math.exp(-17.5 * dt));
+  // Speed-adaptive silky angular-velocity damping (ultra-smooth at high speed, agile in hairpins & drifts!)
+  const yawDampRate = !car.isPlayer
+    ? 17.5
+    : (14.5 - Math.min(1, absSpeed / PHYSICS.maxSpeed) * 4.2) + car.driftIntensity * 2.8;
+  car.yawRate += (targetYawRate - car.yawRate) * (1 - Math.exp(-yawDampRate * dt));
   car.heading = wrapAngle(car.heading + car.yawRate * dt);
 
   // Visual tail-out drift angle & fluid lateral body roll
