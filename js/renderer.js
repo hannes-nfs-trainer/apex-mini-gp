@@ -3146,6 +3146,7 @@ export class GameRenderer {
       const rAccelPitch = (car.prevAccelPitch || 0) + ((car.accelPitch || 0) - (car.prevAccelPitch || 0)) * tAlpha;
       const rBodyRoll = (car.prevBodyRoll || 0) + ((car.bodyRoll || 0) - (car.prevBodyRoll || 0)) * tAlpha;
       const rDrift = car.prevDriftVisualAngle + (car.driftVisualAngle - car.prevDriftVisualAngle) * tAlpha;
+      const rVisSteer = (car.prevVisualSteerAngle ?? car.steerAngle) + ((car.visualSteerAngle ?? car.steerAngle) - (car.prevVisualSteerAngle ?? car.steerAngle)) * tAlpha;
       const rLift = car.prevPitLift + (car.pitLift - car.prevPitLift) * tAlpha;
       const rWheelPull = (car.prevPitWheelPull || 0) + ((car.pitWheelPull || 0) - (car.prevPitWheelPull || 0)) * tAlpha;
 
@@ -3259,9 +3260,9 @@ export class GameRenderer {
         rig.boostFlame.visible = false;
       }
 
-      // Front steering + wheel spin rotation + realistic F1 pit-stop wheel pull-off/mount!
+      // Front steering (with authentic counter-steer during 4-wheel drifts!) + wheel spin + pit-stop wheel pull!
       for (const w of rig.wheels) {
-        if (w.isFront) w.steerPivot.rotation.y = -car.steerAngle;
+        if (w.isFront) w.steerPivot.rotation.y = -rVisSteer;
         w.steerPivot.position.x = w.baseX + w.sideSign * rWheelPull * 0.62;
         w.spinGroup.rotation.x = car.wheelSpin;
       }
@@ -3295,7 +3296,7 @@ export class GameRenderer {
         }
       }
 
-      // Skid marks & drift smoke behind rear wheels (following exact 3D elevation ry!)
+      // Skid marks & drift smoke behind rear wheels — AND front wheels once 4-wheel slide engages!
       if (car.skidding && Math.abs(car.speed) > 10 && Math.random() < (car.isDrifting ? 0.92 : 0.72)) {
         const effHeading = rHeading + rDrift;
         const fwdX = Math.sin(effHeading);
@@ -3306,6 +3307,30 @@ export class GameRenderer {
         const rearZ = rz - fwdZ * 1.28;
         this.addSkidMark(rearX + rightX * 1.05, ry, rearZ + rightZ * 1.05, effHeading, rPitch);
         this.addSkidMark(rearX - rightX * 1.05, ry, rearZ - rightZ * 1.05, effHeading, rPitch);
+
+        const frontSlide = car.frontSlideAmount || 0;
+        if (frontSlide > 0.24 && Math.abs(car.speed) > 12) {
+          const frontX = rx + fwdX * 1.32;
+          const frontZ = rz + fwdZ * 1.32;
+          this.addSkidMark(frontX + rightX * 0.98, ry, frontZ + rightZ * 0.98, effHeading, rPitch);
+          this.addSkidMark(frontX - rightX * 0.98, ry, frontZ - rightZ * 0.98, effHeading, rPitch);
+
+          // Crisp front-tire scrub smoke when sliding on all 4 wheels into a corner!
+          if (frontSlide > 0.42 && Math.random() < frontSlide * 0.55) {
+            const outerSide = (car.driftSlipAngle || 0) < 0 ? -1 : 1; // outside front wheel bears peak load
+            this.spawnParticle(
+              frontX + rightX * (0.98 * outerSide) + (Math.random() - 0.5) * 0.35,
+              ry + 0.30,
+              frontZ + rightZ * (0.98 * outerSide) + (Math.random() - 0.5) * 0.35,
+              -fwdX * 2.4 + (Math.random() - 0.5) * 2.0,
+              1.1 + Math.random() * 0.9,
+              -fwdZ * 2.4 + (Math.random() - 0.5) * 2.0,
+              0xe2e8f0,
+              0.32,
+              0.78
+            );
+          }
+        }
 
         if (car.isDrifting || car.slipAmount > 0.34 || car.tireHealth < 25) {
           // Charged drift sparks escalate Gold (Mini) -> Cyan (Super) -> Electric Purple (Ultra)!

@@ -1311,8 +1311,9 @@ export class SoundEngine {
     const dryFactor = 1 - smoothstep(0.25, 0.85, wetness);
     const wetFactor = smoothstep(0.20, 0.85, wetness);
 
-    const squeal = Math.min(1, combinedLoad * speedGate * wornFactor * dryFactor);
-    const scrub = Math.min(1, Math.max(driftTrigger * 0.95, slipTrigger * 0.80, leanTrigger * 0.55) * speedGate * dryFactor);
+    const frontSlideBoost = (playerCar.frontSlideAmount || 0) * 0.22;
+    const squeal = Math.min(1, (combinedLoad + frontSlideBoost * 0.45) * speedGate * wornFactor * dryFactor);
+    const scrub = Math.min(1, (Math.max(driftTrigger * 0.95, slipTrigger * 0.80, leanTrigger * 0.55) + frontSlideBoost) * speedGate * dryFactor);
     const spray = Math.min(1, (0.25 + combinedLoad * 0.75) * speedGate * wetFactor);
     const pitchNorm = Math.min(1, 0.35 * (absSpeed / 58) + 0.45 * combinedLoad + 0.20 * leanNorm);
 
