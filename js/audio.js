@@ -8,12 +8,28 @@
 //   threshold using resonant singing rubber harmonics + soft asphalt scrub (and wet hydro-spray in rain).
 // - Cinematic Zimmer brass/string blooms for 5-light start, DRS/Boost swells, fastest laps & finish!
 
-// D Minor Zimmer progression: Dm -> Bb -> F -> C (frequencies in Hz)
+// D Minor Zimmer progression: Dm -> Bb -> F -> C (warm chords + relaxing felt-piano notes + driving ostinato)
 const ZIMMER_CHORDS = [
-  { bass: 73.42, fifth: 110.00, mid: 146.83, top: 174.61, arp: [146.83, 220.00, 293.66, 349.23, 220.00, 293.66, 329.63, 220.00] }, // Dm
-  { bass: 58.27, fifth: 87.31,  mid: 116.54, top: 146.83, arp: [116.54, 174.61, 233.08, 293.66, 174.61, 233.08, 261.63, 174.61] }, // Bb
-  { bass: 87.31, fifth: 130.81, mid: 174.61, top: 220.00, arp: [174.61, 261.63, 349.23, 440.00, 261.63, 349.23, 392.00, 261.63] }, // F
-  { bass: 65.41, fifth: 98.00,  mid: 130.81, top: 164.81, arp: [130.81, 196.00, 261.63, 329.63, 196.00, 261.63, 293.66, 220.00] }  // C -> A tension
+  {
+    bass: 73.42, fifth: 110.00, mid: 146.83, top: 174.61,
+    piano: [293.66, 440.00, 349.23, 329.63, 293.66, 440.00, 523.25, 440.00], // D4 A4 F4 E4 D4 A4 C5 A4
+    arp: [146.83, 220.00, 293.66, 349.23, 220.00, 293.66, 329.63, 220.00]
+  }, // Dm
+  {
+    bass: 58.27, fifth: 87.31, mid: 116.54, top: 146.83,
+    piano: [293.66, 349.23, 466.16, 440.00, 349.23, 293.66, 349.23, 440.00], // D4 F4 Bb4 A4 F4 D4 F4 A4
+    arp: [116.54, 174.61, 233.08, 293.66, 174.61, 233.08, 261.63, 174.61]
+  }, // Bb
+  {
+    bass: 87.31, fifth: 130.81, mid: 174.61, top: 220.00,
+    piano: [349.23, 440.00, 523.25, 440.00, 349.23, 523.25, 587.33, 523.25], // F4 A4 C5 A4 F4 C5 D5 C5
+    arp: [174.61, 261.63, 349.23, 440.00, 261.63, 349.23, 392.00, 261.63]
+  }, // F
+  {
+    bass: 65.41, fifth: 98.00, mid: 130.81, top: 164.81,
+    piano: [329.63, 392.00, 440.00, 392.00, 329.63, 293.66, 329.63, 392.00], // E4 G4 A4 G4 E4 D4 E4 G4
+    arp: [130.81, 196.00, 261.63, 329.63, 196.00, 261.63, 293.66, 220.00]
+  }  // C -> gentle resolution
 ];
 
 function smoothstep(edge0, edge1, x) {
@@ -86,6 +102,9 @@ export class SoundEngine {
     this.chordIndex = 0;
     this.ostinatoAccum = 0;
     this.ostinatoStep = 0;
+    this.pianoAccum = 0.55;
+    this.pianoStep = 0;
+    this.appHidden = false;
     this.crowdCheerLevel = 0;
     this.backfireArmed = true;
   }
@@ -461,6 +480,18 @@ export class SoundEngine {
     }
   }
 
+  setAppHidden(hidden) {
+    this.appHidden = !!hidden;
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    if (this.appHidden) {
+      this.masterGain.gain.setTargetAtTime(0, now, 0.08);
+    } else {
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+      this.masterGain.gain.setTargetAtTime(this.enabled ? 0.68 : 0, now, 0.14);
+    }
+  }
+
   setEnabled(enabled, withFeedback = false) {
     this.enabled = enabled;
     if (enabled) this.unlock();
@@ -468,7 +499,7 @@ export class SoundEngine {
       if (enabled && this.ctx.state !== 'running') {
         this.ctx.resume().catch(() => {});
       }
-      this.masterGain.gain.setTargetAtTime(enabled ? 0.68 : 0, this.ctx.currentTime, 0.06);
+      this.masterGain.gain.setTargetAtTime(enabled && !this.appHidden ? 0.68 : 0, this.ctx.currentTime, 0.06);
       if (enabled && withFeedback) {
         this.playRadioBeep();
       }
@@ -485,20 +516,104 @@ export class SoundEngine {
     this.smoothSquealEnv = 0;
     this.smoothScrubEnv = 0;
     this.smoothSprayEnv = 0;
-    if (this.ctx && this.scoreGain) {
+    // Fade out car & track SFX smoothly while KEEPING the relaxing background music flowing seamlessly!
+    if (this.ctx && this.motionGain) {
       const now = this.ctx.currentTime;
-      this.scoreGain.gain.setTargetAtTime(0, now, 0.22);
-      this.motionGain.gain.setTargetAtTime(0, now, 0.12);
-      this.airGain.gain.setTargetAtTime(0, now, 0.12);
-      this.rivalAirGain.gain.setTargetAtTime(0, now, 0.10);
-      this.squealGain.gain.setTargetAtTime(0, now, 0.14);
-      this.scrubGain.gain.setTargetAtTime(0, now, 0.14);
-      this.wetSprayGain.gain.setTargetAtTime(0, now, 0.14);
-      this.offroadGain.gain.setTargetAtTime(0, now, 0.10);
-      this.kerbGain.gain.setTargetAtTime(0, now, 0.08);
-      this.crowdGain.gain.setTargetAtTime(0, now, 0.18);
-      if (this.rainGain) this.rainGain.gain.setTargetAtTime(0, now, 0.20);
+      this.motionGain.gain.setTargetAtTime(0, now, 0.14);
+      this.airGain.gain.setTargetAtTime(0, now, 0.14);
+      this.rivalAirGain.gain.setTargetAtTime(0, now, 0.12);
+      this.squealGain.gain.setTargetAtTime(0, now, 0.16);
+      this.scrubGain.gain.setTargetAtTime(0, now, 0.16);
+      this.wetSprayGain.gain.setTargetAtTime(0, now, 0.16);
+      this.offroadGain.gain.setTargetAtTime(0, now, 0.12);
+      this.kerbGain.gain.setTargetAtTime(0, now, 0.10);
+      this.crowdGain.gain.setTargetAtTime(0, now, 0.22);
+      if (this.rainGain) this.rainGain.gain.setTargetAtTime(0, now, 0.22);
     }
+  }
+
+  /**
+   * Continuous Relaxing Hans-Zimmer Ambient Piano & Warm Pad Score — plays across Menu, Garage, Pause, Results & Podium,
+   * and smoothly crossfades into the active racing score without EVER dropping to silence!
+   */
+  updateAmbientMusic(dt, appState = 'menu') {
+    if (!this.unlocked || !this.ctx || !this.enabled || this.appHidden) return;
+    if (this.ctx.state !== 'running') return;
+    const safeDt = Math.min(0.08, Math.max(0.001, dt || 0.016));
+    const now = this.ctx.currentTime;
+
+    // During active racing or countdown, updateContinuous / updateCountdownGrid drive the dynamic score layers;
+    // everywhere else (menu, garage, pause, results, podium) play the serene, relaxing ambient piano + pad!
+    if (appState === 'racing' || appState === 'finishing' || appState === 'countdown') {
+      return;
+    }
+
+    this.scoreTime += safeDt;
+    const barDuration = 4.2; // Calm 16.8s cinematic ambient chord progression
+    const nextChordIdx = Math.floor(this.scoreTime / barDuration) % ZIMMER_CHORDS.length;
+    if (nextChordIdx !== this.chordIndex) {
+      this.chordIndex = nextChordIdx;
+      const c = ZIMMER_CHORDS[this.chordIndex];
+      this.padOscBass.frequency.setTargetAtTime(c.bass, now, 0.70);
+      this.padOscFifth.frequency.setTargetAtTime(c.fifth, now, 0.70);
+      this.padOscMid.frequency.setTargetAtTime(c.mid, now, 0.70);
+      this.padOscTop.frequency.setTargetAtTime(c.top, now, 0.70);
+    }
+
+    const isPaused = appState === 'paused';
+    const isGarage = appState === 'garage';
+    const targetPadVol = isPaused ? 0.11 : isGarage ? 0.15 : 0.165;
+    const targetCutoff = isPaused ? 225 : isGarage ? 275 : 295;
+    this.padFilter.frequency.setTargetAtTime(targetCutoff, now, 0.45);
+    this.scoreGain.gain.setTargetAtTime(targetPadVol, now, 0.45);
+
+    // Gentle contemplative felt-piano notes floating into concert-hall reverb (~1 note every 0.88s)
+    const noteGap = isPaused ? 1.15 : 0.88;
+    this.pianoAccum += safeDt;
+    if (this.pianoAccum >= noteGap) {
+      this.pianoAccum -= noteGap;
+      const c = ZIMMER_CHORDS[this.chordIndex];
+      const step = this.pianoStep % c.piano.length;
+      this.pianoStep++;
+      // Leave soft musical breathing room on beat 6 occasionally so it feels human & hypnotic
+      if (step !== 6 || this.chordIndex % 2 === 0) {
+        const freq = c.piano[step];
+        const vel = (step === 0 ? 1.0 : step === 4 ? 0.85 : 0.68) * (isPaused ? 0.045 : 0.072);
+        this._triggerRelaxedPianoNote(now, freq, vel);
+      }
+    }
+  }
+
+  _triggerRelaxedPianoNote(now, freq, vol) {
+    // Soft felt-piano synthesis: warm sine fundamental + whisper-quiet octave harmonic into hall reverb!
+    const osc1 = this.ctx.createOscillator();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(freq, now);
+
+    const osc2 = this.ctx.createOscillator();
+    osc2.type = 'sine';
+    osc2.frequency.setValueAtTime(freq * 2.0, now);
+
+    const g1 = this.ctx.createGain();
+    g1.gain.setValueAtTime(0.0006, now);
+    g1.gain.linearRampToValueAtTime(vol, now + 0.032);
+    g1.gain.exponentialRampToValueAtTime(0.0006, now + 1.55);
+
+    const g2 = this.ctx.createGain();
+    g2.gain.setValueAtTime(0.0004, now);
+    g2.gain.linearRampToValueAtTime(vol * 0.16, now + 0.020);
+    g2.gain.exponentialRampToValueAtTime(0.0004, now + 0.65);
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    g1.connect(this.dryBus);
+    g1.connect(this.reverbSend);
+    g2.connect(this.reverbSend);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 1.60);
+    osc2.stop(now + 0.70);
   }
 
   /**
@@ -609,6 +724,16 @@ export class SoundEngine {
     const padCutoff = 230 + energy * 340 + (boostActive ? 190 : 0) - wetness * 50;
     this.padFilter.frequency.setTargetAtTime(padCutoff, now, 0.20);
     this.scoreGain.gain.setTargetAtTime(0.18 + energy * 0.14, now, 0.22);
+
+    // Soft felt-piano melody also floats gently underneath calm racing & pit stops!
+    this.pianoAccum += dt;
+    if (this.pianoAccum >= 0.96) {
+      this.pianoAccum -= 0.96;
+      const c = ZIMMER_CHORDS[this.chordIndex];
+      const pNote = c.piano[this.pianoStep % c.piano.length];
+      this.pianoStep++;
+      this._triggerRelaxedPianoNote(now, pNote, isPitting || isTowed ? 0.062 : 0.036);
+    }
 
     // Driving 16th-note Zimmer ostinato pulse + deep Taiko heartbeat (124 BPM -> 0.121s/step)
     const stepDur = 0.121;

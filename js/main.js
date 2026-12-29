@@ -126,9 +126,13 @@ class ApexMiniGP {
     window.addEventListener('click', wakeAudio, { capture: true, passive: true });
 
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && (this.state === 'racing' || this.state === 'countdown')) {
-        this.togglePause(true);
-      } else if (!document.hidden) {
+      if (document.hidden) {
+        this.audio.setAppHidden(true);
+        if (this.state === 'racing' || this.state === 'countdown') {
+          this.togglePause(true);
+        }
+      } else {
+        this.audio.setAppHidden(false);
         this.audio.resumeIfNeeded();
       }
     });
@@ -807,6 +811,9 @@ class ApexMiniGP {
 
     const frameDt = Math.min(0.1, Math.max(0, (now - this.lastFrameTime) / 1000));
     this.lastFrameTime = now;
+
+    // Continuous relaxing Hans-Zimmer ambient score across Menu, Garage, Pause, Results & Podium!
+    this.audio.updateAmbientMusic(frameDt, this.state);
 
     if (this.state === 'garage') {
       this.renderer.renderGarageShowroom(frameDt, !this.ui.isGarageDragging);
