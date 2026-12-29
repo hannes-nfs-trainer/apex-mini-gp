@@ -589,7 +589,497 @@ export const TRACK_DEFS = [
     }
   },
 
-  // 2. SPA-FRANCORCHAMPS (Belgien – 19 Kurven, Original 102m Ardennen-Höhenprofil!)
+  // 2. VULKAN-KALDERA GP (Island – 3,1 km Kraterrand, Lava-Schlucht, Magma-Esses & 1 Abzweigung!)
+  {
+    id: 'volcano_caldera',
+    flag: '🌋',
+    country: 'Island',
+    name: 'Vulkan-Kaldera GP',
+    shortName: 'VULKAN',
+    tag: '2,95 km · Kraterrand, Magma-Sturzflug, Obsidian-Esses & Krater-Brücke',
+    elevBadge: '🌋 ↕ 360m',
+    accentColor: '#f97316',
+    theme: 'volcano',
+    sampleCount: 960,
+    halfWidth: 8.2,
+    curbWidth: 1.3,
+    runoffWidth: 7.2,
+    wallOffset: 15.2,
+    offroadSurface: 'gravel',
+    offroadDrag: 0.56,
+    offroadGrip: 0.52,
+    startPoint: [0, 260],
+    controlPoints: [
+      // Südliche Basalt-Startgerade (y = 0m, Boxengasse im Norden bei z = 236)
+      [-150, 260, 0],
+      [-45, 260, 0],
+      [60, 260, 0],
+      [170, 260, 0],
+      // Ost-Krateraufstieg (0m -> +22m)
+      [285, 248, 5],
+      [370, 192, 14],
+      [390, 102, 22],
+      // Obsidian-Wechselkurven Ost (+22m -> +34m)
+      [295, 42, 26],
+      [228, -22, 29],
+      [328, -92, 34],
+      // Nord-Kalderarand Panorama (+36m -> +28m)
+      [378, -190, 36],
+      [290, -288, 35],
+      [155, -305, 32],
+      [38, -246, 28],
+      // Steiler Sturzflug ins dampfende Magma-Becken (+28m -> +4m -> +22m!)
+      [-24, -142, 12],
+      [-104, -95, 4],
+      [-166, -195, 11],
+      [-238, -295, 22],
+      // Westliche Basalt-Esses & Doppel-Kehre (+26m -> +6m)
+      [-368, -264, 26],
+      [-418, -154, 22],
+      [-334, -64, 16],
+      [-412, 32, 11],
+      [-352, 128, 7],
+      // Schneller Rückschwung & Ziel-Schikane (+7m -> 0m)
+      [-238, 134, 4],
+      [-282, 218, 1.5],
+      [-246, 258, 0.2]
+    ],
+    branches: [
+      {
+        id: 'lava_bridge',
+        label: '🔥 KRATER-BRÜCKE',
+        color: '#fb923c',
+        halfWidth: 6.4,
+        curbWidth: 1.0,
+        wallOffset: 9.8,
+        startU: 0.41,
+        endU: 0.63,
+        side: 1,
+        midPoints: [
+          [42, -322, 31],
+          [-68, -334, 29],
+          [-182, -320, 26]
+        ]
+      }
+    ],
+    pitControlPoints: makeStraightPitPoints(260, 8.2, 122, 0),
+    pitHalfWidth: 3.4,
+    pitApronWidth: 6.0,
+    env: {
+      skyColor: 0x1c1218,
+      fogColor: 0x3b1d1a,
+      groundColor: 0x262226,
+      asphaltColor: '#25262c',
+      curbA: '#f97316',
+      curbB: '#1e1b22',
+      runoffColor: 0x3b2f2f,
+      gravelColor: 0x573b2f,
+      wallColorA: 0xf97316,
+      wallColorB: 0x27272a
+    }
+  },
+
+  // 3. GLETSCHER-RING ARKTIS (Norwegen – 3,0 km Mega-Drift-Bowl, Eistunnel, Polarlicht & 4-Fach-Fjord-Kehren!)
+  {
+    id: 'arctic_glacier',
+    flag: '❄️',
+    country: 'Norwegen',
+    name: 'Gletscher-Ring (Arktis)',
+    shortName: 'ARKTIS',
+    tag: '3,15 km · 200° Gletscher-Bowl, Eistunnel, Polarlicht & Fjord-Kehren',
+    elevBadge: '❄️ ↕ 380m',
+    accentColor: '#38bdf8',
+    theme: 'arctic',
+    tunnelRange: [0.43, 0.57],
+    sampleCount: 940,
+    halfWidth: 8.6,
+    curbWidth: 1.3,
+    runoffWidth: 7.4,
+    wallOffset: 15.6,
+    offroadSurface: 'gravel',
+    offroadDrag: 0.58,
+    offroadGrip: 0.50,
+    startPoint: [0, 265],
+    controlPoints: [
+      // Fjord-Startgerade (y = 0m)
+      [-160, 265, 0],
+      [-50, 265, 0],
+      [60, 265, 0],
+      [175, 265, 0],
+      // Riesige 200° Gletscher-Drift-Bowl (perfekt für lange 4-Rad-Drifts! 0m -> +19m)
+      [318, 250, 4],
+      [418, 174, 10],
+      [426, 52, 16],
+      [348, -48, 19],
+      // Schnelle Nord-Eisrampe zum Gletscher-Plateau (+19m -> +38m!)
+      [264, -138, 26],
+      [334, -248, 34],
+      [224, -315, 38],
+      [84, -295, 37],
+      // Leuchtender Kristall-Eistunnel im Nord-Gletscher (+37m -> +22m)
+      [-56, -285, 33],
+      [-196, -290, 27],
+      [-326, -254, 22],
+      // 4-Fach-Fjord-Serpentinen-Treppe (steile Abfahrt +22m -> +2m!)
+      [-418, -162, 19],
+      [-326, -92, 16],
+      [-164, -112, 13],
+      [-112, -32, 10],
+      [-262, -6, 7],
+      [-398, 42, 5],
+      [-378, 132, 3],
+      [-228, 126, 1.5],
+      // Finale Fjord-Kurve zurück auf Start/Ziel
+      [-298, 210, 0.6],
+      [-258, 263, 0.1]
+    ],
+    pitControlPoints: makeStraightPitPoints(265, 8.6, 124, 0),
+    pitHalfWidth: 3.4,
+    pitApronWidth: 6.0,
+    env: {
+      skyColor: 0x0b1f3a,
+      fogColor: 0x1e3a5f,
+      groundColor: 0xdbeafe,
+      asphaltColor: '#2d3b4e',
+      curbA: '#38bdf8',
+      curbB: '#f8fafc',
+      runoffColor: 0x93c5fd,
+      gravelColor: 0xbfdbfe,
+      wallColorA: 0xe0f2fe,
+      wallColorB: 0x0284c7
+    }
+  },
+
+  // 4. APEX HYPER-SPEEDWAY & INFIELD (USA – 3,2 km Nacht-Super-Oval + Technisches Stadion-Labyrinth + 1 Abzweigung!)
+  {
+    id: 'hyper_speedway',
+    flag: '🏟️',
+    country: 'USA',
+    name: 'Apex Hyper-Speedway',
+    shortName: 'SPEEDWAY',
+    tag: '3,5 km · Vollgas-Steilkurven + Technisches Stadion-Infield (Nacht)',
+    elevBadge: '🌙 ↕ 160m',
+    accentColor: '#eab308',
+    theme: 'night',
+    harborSouth: true,
+    sampleCount: 960,
+    halfWidth: 9.0,
+    curbWidth: 1.3,
+    runoffWidth: 6.5,
+    wallOffset: 15.0,
+    offroadSurface: 'curb',
+    offroadDrag: 0.80,
+    offroadGrip: 0.76,
+    startPoint: [0, 270],
+    controlPoints: [
+      // Mega-Vollgas-Startgerade (DRS & Windschatten pur!)
+      [-210, 270, 0],
+      [-70, 270, 0],
+      [80, 270, 0],
+      [225, 270, 0],
+      // Ost-Steilkurve (300+ km/h High-Speed Banking, 0m -> +16m!)
+      [378, 244, 5],
+      [458, 134, 13],
+      [458, -12, 16],
+      [386, -148, 15],
+      // Nord-Gegengerade (Highspeed-Anbremszone ins Infield!)
+      [260, -256, 14],
+      [90, -295, 12],
+      [-95, -295, 12],
+      // Technisches Stadion-Infield-Labyrinth (+12m -> 0m: Haarnadeln & Schikanen!)
+      [-212, -224, 7],
+      [-115, -146, 2],
+      [26, -166, 0.5],
+      [168, -134, 0],
+      [246, -52, 0],
+      [158, 30, 0],
+      [24, -22, 0],
+      [-102, 38, 0],
+      [-228, -12, 0],
+      // West-Steilkurve zurück aufs Mega-Oval!
+      [-358, -94, 6],
+      [-448, 16, 10],
+      [-432, 156, 6],
+      [-336, 256, 1.5]
+    ],
+    branches: [
+      {
+        id: 'infield_cut',
+        label: '⚡ STADION-BLITZ',
+        color: '#facc15',
+        halfWidth: 6.4,
+        curbWidth: 1.0,
+        wallOffset: 9.8,
+        startU: 0.50,
+        endU: 0.66,
+        side: 1,
+        midPoints: [
+          [88, -142, 0],
+          [122, -84, 0],
+          [74, -30, 0]
+        ]
+      }
+    ],
+    pitControlPoints: makeStraightPitPoints(270, 9.0, 148, 0),
+    pitHalfWidth: 3.4,
+    pitApronWidth: 6.0,
+    env: {
+      skyColor: 0x050914,
+      fogColor: 0x0c1428,
+      groundColor: 0x162033,
+      asphaltColor: '#242c3b',
+      curbA: '#facc15',
+      curbB: '#f8fafc',
+      runoffColor: 0x1e293b,
+      gravelColor: 0x334155,
+      wallColorA: 0xeab308,
+      wallColorB: 0x1e293b
+    }
+  },
+
+  // 5. MOUNT FUJI TOUGE (Japan – 3,35 km, 24 Rhythmus-Driftkurven ohne Pause, 400m Bergpass!)
+  {
+    id: 'mt_fuji_touge',
+    flag: '🇯🇵',
+    country: 'Japan',
+    name: 'Mount Fuji Touge',
+    shortName: 'FUJI TOUGE',
+    tag: '3,05 km · 24 Non-Stop Drift-Kurven, Kirschblüten-Pass & Steilabfahrt',
+    elevBadge: '🌸 ↕ 400m',
+    accentColor: '#f472b6',
+    theme: 'sakura',
+    sampleCount: 1000,
+    halfWidth: 8.0,
+    curbWidth: 1.25,
+    runoffWidth: 6.8,
+    wallOffset: 14.8,
+    offroadSurface: 'grass',
+    offroadDrag: 0.56,
+    offroadGrip: 0.52,
+    startPoint: [0, 268],
+    controlPoints: [
+      // Kirschblüten-Talgerade (y = 0m)
+      [-150, 268, 0],
+      [-45, 268, 0],
+      [60, 268, 0],
+      [168, 268, 0],
+      // Ost-Touge Serpentinen (Kurve an Kurve bergauf 0m -> +23m!)
+      [288, 248, 3],
+      [378, 192, 8],
+      [294, 126, 13],
+      [408, 62, 18],
+      [398, -28, 23],
+      // Obere Sakura-Kamm-Esses (+23m -> +40m Gipfel!)
+      [280, -68, 27],
+      [358, -158, 32],
+      [266, -248, 36],
+      [146, -206, 38],
+      [56, -298, 40],
+      // Fuji-Gipfelkamm & Blinde Kuppenabfahrt (+40m -> +24m)
+      [-76, -306, 39],
+      [-166, -226, 34],
+      [-288, -276, 29],
+      [-398, -210, 24],
+      // West-Touge Kehren-Kette (+24m -> +2,5m: pures Drift-Flow!)
+      [-326, -118, 19],
+      [-428, -44, 15],
+      [-314, 28, 11],
+      [-422, 108, 7],
+      [-338, 152, 4],
+      [-216, 134, 2.5],
+      // Tal-Schlusskurve zurück auf Start/Ziel
+      [-298, 224, 1.0],
+      [-252, 266, 0.2]
+    ],
+    pitControlPoints: makeStraightPitPoints(268, 8.0, 120, 0),
+    pitHalfWidth: 3.3,
+    pitApronWidth: 5.8,
+    env: {
+      skyColor: 0x8ec5fc,
+      fogColor: 0xd4e2fa,
+      groundColor: 0x4f994a,
+      asphaltColor: '#373d47',
+      curbA: '#ec4899',
+      curbB: '#ffffff',
+      runoffColor: 0x448540,
+      gravelColor: 0xd4c7b0,
+      wallColorA: 0xfdf2f8,
+      wallColorB: 0xec4899
+    }
+  },
+
+  // 6. SKYLINE HAFEN-VIADUKT (VAE – 3,1 km Nacht-Stadtkurs, Hochbrücke, Langer Neon-Tunnel & 1 Viadukt-Route!)
+  {
+    id: 'dubai_skybridge',
+    flag: '🇦🇪',
+    country: 'VAE',
+    name: 'Skyline Hafen-Viadukt',
+    shortName: 'SKYLINE',
+    tag: '2,6 km · Hochbrücke, Langer Hafen-Tunnel, 90°-Schikanen & Sky-Cut',
+    elevBadge: '🌙 ↕ 240m',
+    accentColor: '#22d3ee',
+    theme: 'night',
+    harborSouth: true,
+    tunnelRange: [0.46, 0.62],
+    sampleCount: 940,
+    halfWidth: 8.2,
+    curbWidth: 1.25,
+    runoffWidth: 6.2,
+    wallOffset: 13.8,
+    offroadSurface: 'curb',
+    offroadDrag: 0.82,
+    offroadGrip: 0.78,
+    startPoint: [0, 245],
+    controlPoints: [
+      // Flutlicht-Hafenpromenade (Start/Ziel)
+      [-190, 245, 0],
+      [-60, 245, 0],
+      [70, 245, 0],
+      [205, 245, 0],
+      // Ost-Wolkenkratzer 90°-Schikanen & Viadukt-Auffahrt (0m -> +24m!)
+      [338, 238, 2],
+      [388, 166, 8],
+      [304, 104, 14],
+      [398, 22, 20],
+      [378, -88, 24],
+      // Hochgelegenes Skyline-Viadukt (+24m Panorama über der Bucht!)
+      [276, -188, 24],
+      [146, -268, 22],
+      [10, -282, 19],
+      // Langer beleuchteter Neon-Hafentunnel (+19m -> +4m)
+      [-136, -266, 14],
+      [-278, -236, 8],
+      [-378, -158, 4],
+      // Marina Doppel-Haarnadel-Plaza & West-Pier (+4m -> 0m)
+      [-398, -52, 2],
+      [-284, -18, 1],
+      [-254, 68, 0.5],
+      [-378, 104, 0],
+      [-398, 188, 0],
+      [-312, 242, 0]
+    ],
+    branches: [
+      {
+        id: 'sky_express',
+        label: '🌃 SKY-EXPRESS',
+        color: '#22d3ee',
+        halfWidth: 6.4,
+        curbWidth: 1.0,
+        wallOffset: 9.8,
+        startU: 0.28,
+        endU: 0.44,
+        side: -1,
+        midPoints: [
+          [328, -112, 23],
+          [246, -192, 22],
+          [158, -250, 21]
+        ]
+      }
+    ],
+    pitControlPoints: makeStraightPitPoints(245, 8.2, 138, 0),
+    pitHalfWidth: 3.3,
+    pitApronWidth: 5.8,
+    env: {
+      skyColor: 0x050b18,
+      fogColor: 0x0b162e,
+      groundColor: 0x162033,
+      asphaltColor: '#252e3f',
+      curbA: '#06b6d4',
+      curbB: '#f8fafc',
+      runoffColor: 0x1e293b,
+      gravelColor: 0x334155,
+      wallColorA: 0x22d3ee,
+      wallColorB: 0x1e293b
+    }
+  },
+
+  // 7. RED ROCK CANYON RAID (USA – 3,45 km Ausdauer-Wüstenkurs, 360m Schlucht-Drop, Oasen-Kessel & 2 Routen!)
+  {
+    id: 'grand_canyon_mega',
+    flag: '🏜️',
+    country: 'USA',
+    name: 'Red Rock Canyon Raid',
+    shortName: 'CANYON RAID',
+    tag: '3,0 km · Hoch-Plateau, Korkenzieher-Schlucht & Mesa-Grat-Route',
+    elevBadge: '🏜️ ↕ 360m',
+    accentColor: '#ea580c',
+    theme: 'dune',
+    sampleCount: 1020,
+    halfWidth: 8.8,
+    curbWidth: 1.35,
+    runoffWidth: 8.0,
+    wallOffset: 16.5,
+    offroadSurface: 'sand',
+    offroadDrag: 0.56,
+    offroadGrip: 0.50,
+    startPoint: [0, 268],
+    controlPoints: [
+      // Wüstental-Startgerade (y = 0m)
+      [-168, 268, 0],
+      [-50, 268, 0],
+      [68, 268, 0],
+      [188, 268, 0],
+      // Ost-Aufstieg aufs Red-Rock-Plateau (0m -> +30m!)
+      [328, 250, 6],
+      [428, 168, 16],
+      [418, 52, 25],
+      [326, -28, 30],
+      // Hochplateau-Schwünge (+30m -> +22m)
+      [408, -138, 30],
+      [338, -258, 28],
+      [206, -306, 26],
+      [74, -264, 22],
+      // Dramatischer Korkenzieher-Sturz in die tiefe Oasen-Schlucht (+22m -> -6m!!)
+      [18, -162, 10],
+      [-68, -106, -4],
+      [-158, -164, -6],
+      [-228, -276, 6],
+      // West-Canyon-Schlange & Sandstein-Kehren (+16m -> 0m)
+      [-364, -282, 16],
+      [-448, -184, 18],
+      [-370, -72, 12],
+      [-448, 34, 8],
+      [-378, 134, 4],
+      [-246, 138, 2],
+      [-304, 228, 0.8],
+      [-260, 266, 0.1]
+    ],
+    branches: [
+      {
+        id: 'mesa_ridge',
+        label: '🏜️ MESA-GRAT',
+        color: '#f59e0b',
+        halfWidth: 6.6,
+        curbWidth: 1.05,
+        wallOffset: 10.6,
+        startU: 0.39,
+        endU: 0.61,
+        side: 1,
+        midPoints: [
+          [48, -328, 25],
+          [-68, -338, 24],
+          [-188, -322, 21]
+        ]
+      }
+    ],
+    pitControlPoints: makeStraightPitPoints(268, 8.8, 128, 0),
+    pitHalfWidth: 3.4,
+    pitApronWidth: 6.0,
+    env: {
+      skyColor: 0xe6a15c,
+      fogColor: 0xf0be86,
+      groundColor: 0xdca55c,
+      asphaltColor: '#36322f',
+      curbA: '#ea580c',
+      curbB: '#fff7ed',
+      runoffColor: 0xc28a49,
+      gravelColor: 0xe3b874,
+      wallColorA: 0xfef3c7,
+      wallColorB: 0xc2410c
+    }
+  },
+
+  // 8. SPA-FRANCORCHAMPS (Belgien – 19 Kurven, Original 102m Ardennen-Höhenprofil!)
   {
     id: 'spa',
     flag: '🇧🇪',
@@ -2257,6 +2747,28 @@ export function getTerrainHeight(track, x, z) {
   } else if (th === 'garage') {
     // Stepped flat urban concrete foundation beneath the parking structure (zero obstructing hills!)
     hill = -1.6;
+  } else if (th === 'volcano') {
+    // Sunken glowing magma caldera floor in the center-north + jagged obsidian volcanic rim outside!
+    const calX = -85;
+    const calZ = -175;
+    const calDist = Math.hypot(x - calX, z - calZ);
+    if (calDist < 72) {
+      hill = -8.5 + (calDist / 72) * 5.0;
+    } else if (z < northRidgeZ - 4) {
+      hill += Math.min(44, (northRidgeZ - 4 - z) * 0.28);
+    }
+    if (z > southFlatZ + 6) hill = Math.min(hill, -1.8);
+  } else if (th === 'arctic') {
+    // Frozen turquoise glacier basin + towering polar ice cliffs to the north!
+    const iceX = 40;
+    const iceZ = northRidgeZ - 55;
+    const iceDist = Math.hypot(x - iceX, z - iceZ);
+    if (iceDist < 68) {
+      hill = -5.8 + (iceDist / 68) * 3.0;
+    } else if (z < northRidgeZ) {
+      hill += Math.min(42, (northRidgeZ - z) * 0.27);
+    }
+    if (z > southFlatZ + 6) hill = Math.min(hill, -1.5);
   } else if (th === 'dune') {
     const ox = sb.oasisX ?? -75;
     const oz = sb.oasisZ ?? -168;
@@ -2619,6 +3131,7 @@ export function queryTrackSurface(track, x, z, hintIndex = -1, fastWindow = 34) 
       const isOutsideCorner = Math.abs(sample.curvature) > 0.011 && lat * sample.curvature < 0;
       return isOutsideCorner ? 'gravel' : 'grass';
     }
+    if (track.theme === 'volcano' || track.theme === 'arctic') return 'gravel';
     if (track.theme === 'dune' || track.theme === 'california') return 'sand';
     return 'curb';
   };

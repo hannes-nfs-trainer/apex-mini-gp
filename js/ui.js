@@ -1021,11 +1021,14 @@ export class UIController {
   }
 
   _renderTrackCards(saveData) {
+    const isLongTrack = (t) => (t.sampleCount || 640) >= 820;
     const totalCount = TRACK_DEFS.length;
+    const longCount = TRACK_DEFS.filter(isLongTrack).length;
     const brTracksCount = TRACK_DEFS.filter((t) => Array.isArray(t.branches) && t.branches.length > 0).length;
     const classicCount = totalCount - brTracksCount;
     this.els.trackFilters.forEach((pill) => {
       if (pill.dataset.filter === 'all') pill.textContent = `Alle (${totalCount})`;
+      else if (pill.dataset.filter === 'long') pill.textContent = `🔥 Lang (${longCount})`;
       else if (pill.dataset.filter === 'branches') pill.textContent = `Routen (${brTracksCount})`;
       else if (pill.dataset.filter === 'classic') pill.textContent = `F1-Kurse (${classicCount})`;
     });
@@ -1033,6 +1036,7 @@ export class UIController {
     this.els.trackPicker.innerHTML = '';
     const filtered = TRACK_DEFS.filter((t) => {
       const hasBr = Array.isArray(t.branches) && t.branches.length > 0;
+      if (this.trackFilter === 'long') return isLongTrack(t);
       if (this.trackFilter === 'branches') return hasBr;
       if (this.trackFilter === 'classic') return !hasBr;
       return true;
@@ -1040,13 +1044,14 @@ export class UIController {
 
     for (const t of filtered) {
       const best = saveData.bestLaps[t.id];
-      const isNight = t.theme === 'night' || t.theme === 'garage';
+      const isNight = t.theme === 'night' || t.theme === 'garage' || t.theme === 'volcano';
+      const isArctic = t.theme === 'arctic';
       const brCount = Array.isArray(t.branches) ? t.branches.length : 0;
       const isFlyMode = this.playMode === 'flyover';
       const card = document.createElement('div');
       card.setAttribute('role', 'button');
       card.setAttribute('tabindex', '0');
-      card.className = `track-card${isNight ? ' is-night' : ''}${brCount > 0 ? ' has-branches' : ''}${isFlyMode ? ' is-flyover-mode' : ''}`;
+      card.className = `track-card${isNight ? ' is-night' : ''}${isArctic ? ' is-arctic' : ''}${brCount > 0 ? ' has-branches' : ''}${isFlyMode ? ' is-flyover-mode' : ''}`;
       card.dataset.trackId = t.id;
       card.style.setProperty('--track-accent', t.accentColor);
       const brIcon = brCount > 0 ? `<span class="track-branch-dot" title="Mehrere Routen">🔀</span>` : '';

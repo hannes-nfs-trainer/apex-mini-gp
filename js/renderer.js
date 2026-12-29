@@ -394,9 +394,9 @@ export class GameRenderer {
     this.scene.background = new THREE.Color(env.skyColor);
     this.scene.fog = new THREE.Fog(env.fogColor, 310, 820);
 
-    // Theme-specific daylight / desert sun / sakura spring / F1 night / Tokyo Drift garage lighting
-    const isNight = track.theme === 'night' || track.theme === 'garage';
-    const isStreet = track.theme === 'harbor' || isNight;
+    // Theme-specific daylight / desert sun / sakura spring / F1 night / volcano / arctic lighting
+    const isNight = track.theme === 'night' || track.theme === 'garage' || track.theme === 'volcano';
+    const isStreet = track.theme === 'harbor' || track.theme === 'night' || track.theme === 'garage';
     if (track.theme === 'garage') {
       // Crisp overhead fluorescent garage decks + neon magenta/amber Tokyo Drift reflections!
       this.hemiLight.color.setHex(0xe2ecff);
@@ -406,6 +406,24 @@ export class GameRenderer {
       this.dirLight.intensity = 1.30;
       this.fillLight.color.setHex(0xf472b6);
       this.fillLight.intensity = 0.44;
+    } else if (track.theme === 'volcano') {
+      // Dramatic molten caldera sunset glow + obsidian twilight & fiery amber magma under-lighting!
+      this.hemiLight.color.setHex(0xffd7b5);
+      this.hemiLight.groundColor.setHex(0x451a12);
+      this.hemiLight.intensity = 0.92;
+      this.dirLight.color.setHex(0xffbe80);
+      this.dirLight.intensity = 1.28;
+      this.fillLight.color.setHex(0xff551a);
+      this.fillLight.intensity = 0.56;
+    } else if (track.theme === 'arctic') {
+      // Crisp polar twilight + shimmering emerald-cyan Aurora ambient bounce over snow & glaciers!
+      this.hemiLight.color.setHex(0xdcf4ff);
+      this.hemiLight.groundColor.setHex(0x3a6a8c);
+      this.hemiLight.intensity = 0.98;
+      this.dirLight.color.setHex(0xf0f9ff);
+      this.dirLight.intensity = 1.22;
+      this.fillLight.color.setHex(0x34d399);
+      this.fillLight.intensity = 0.42;
     } else if (track.theme === 'night') {
       this.hemiLight.color.setHex(0xcbe5ff);
       this.hemiLight.groundColor.setHex(0x162238);
@@ -463,11 +481,13 @@ export class GameRenderer {
       harbor: 0x64748b,
       night: 0x263248,
       garage: 0x475569,
+      volcano: 0x271e1e,
+      arctic: 0x6495b8,
       dune: 0xb87a3d
     };
     const skirtColor = track.isMountainPass ? 0x64748b : (skirtColorMap[track.theme] || 0x5c6858);
     const skirtMat = new THREE.MeshLambertMaterial({ color: skirtColor, side: THREE.DoubleSide });
-    const skirtDepth = track.theme === 'garage' ? 28 : track.isMountainPass ? 26 : 16;
+    const skirtDepth = track.theme === 'garage' ? 28 : track.isMountainPass || track.theme === 'volcano' || track.theme === 'arctic' ? 26 : 16;
     const outerSpan = track.halfWidth + track.curbWidth + (isStreet ? 1.4 : 2.2);
     const skirtL = createEmbankmentGeometry(track, track.samples, -outerSpan, skirtDepth, true);
     const skirtR = createEmbankmentGeometry(track, track.samples, outerSpan, skirtDepth, true);
@@ -475,7 +495,7 @@ export class GameRenderer {
     if (skirtR) group.add(new THREE.Mesh(skirtR, skirtMat));
 
     // 3. Runoff shoulders following exact 3D elevation (flush -0.08m shoulder, strictly inside smooth barriers!)
-    if (track.theme === 'classic' || track.theme === 'eifel' || track.theme === 'park' || track.theme === 'sakura' || track.theme === 'brazil') {
+    if (track.theme === 'classic' || track.theme === 'eifel' || track.theme === 'park' || track.theme === 'sakura' || track.theme === 'brazil' || track.theme === 'volcano' || track.theme === 'arctic') {
       const runoffGeo = createRibbonGeometry(
         track.samples, true,
         -(track.halfWidth + track.curbWidth + 4.2),
@@ -663,6 +683,18 @@ export class GameRenderer {
         if (vy > 18) col.setHex(0x3a4354);          // Upper parking deck concrete
         else if (vy > 6) col.setHex(0x2f3746);      // Mid parking deck concrete
         else col.setHex(0x1a202e);                  // Ground city concrete base
+      } else if (th === 'volcano') {
+        if (vy < -3.0) col.setHex(0xff4d0a);        // Glowing molten caldera lava floor!
+        else if (vy < 1.5) col.setHex(0x2b1d1c);    // Charred volcanic basalt valley
+        else if (vy < 14) col.setHex(0x3a2a28);     // Obsidian crater slopes
+        else if (vy < 26) col.setHex(0x52372d);     // Ash-dusted basalt ridges
+        else col.setHex(0x733a26);                  // High ember-lit caldera rim
+      } else if (th === 'arctic') {
+        if (vy < -2.4) col.setHex(0x0c6b8a);        // Deep turquoise arctic fjord seabed
+        else if (vy < 3) col.setHex(0xe2f3ff);      // Packed polar snowfield
+        else if (vy < 16) col.setHex(0xc4e3f8);     // Sunlit glacier ice slopes
+        else if (vy < 28) col.setHex(0x7ba7c7);     // Polar blue-ice granite cliffs
+        else col.setHex(0xf8fafc);                  // Pure alpine glacier peaks
       } else {
         // Dune Canyon GP (Bahrain)
         if (vy > 16) col.setHex(0xb85e2b);          // Red-ochre canyon mesa tops
@@ -1181,6 +1213,10 @@ export class GameRenderer {
       this._buildNightScenery(group, track);
     } else if (track.theme === 'garage') {
       this._buildGarageScenery(group, track);
+    } else if (track.theme === 'volcano') {
+      this._buildVolcanoScenery(group, track);
+    } else if (track.theme === 'arctic') {
+      this._buildArcticScenery(group, track);
     } else if (track.theme === 'dune') {
       this._buildDuneScenery(group, track);
     }
@@ -1193,12 +1229,21 @@ export class GameRenderer {
       '#' + track.env.wallColorB.toString(16).padStart(6, '0')
     );
     this.trackResources.textures.push(barrierTex);
-    const isNight = track.theme === 'night' || track.theme === 'garage';
-    const isStreet = track.theme === 'harbor' || isNight;
+    const isNight = track.theme === 'night' || track.theme === 'garage' || track.theme === 'volcano';
+    const isStreet = track.theme === 'harbor' || track.theme === 'night' || track.theme === 'garage';
     const wallMat = new THREE.MeshLambertMaterial({
       map: barrierTex,
       side: THREE.DoubleSide,
-      emissive: track.theme === 'garage' ? 0x1e1808 : isNight ? 0x102845 : 0x000000
+      emissive:
+        track.theme === 'volcano'
+          ? 0x260c04
+          : track.theme === 'garage'
+          ? 0x1e1808
+          : track.theme === 'arctic'
+          ? 0x071d33
+          : isNight
+          ? 0x102845
+          : 0x000000
     });
     const h = isStreet ? 1.55 : 1.25;
 
@@ -1776,9 +1821,11 @@ export class GameRenderer {
     const n = track.samples.length;
     const iStart = Math.floor(uStart * n);
     const iEnd = Math.floor(uEnd * n);
-    const ribMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
-    const ledMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
-    const pillarMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+    const isArctic = track.theme === 'arctic';
+    const isNightTun = track.theme === 'night';
+    const ribMat = new THREE.MeshLambertMaterial({ color: isArctic ? 0x7dd3fc : isNightTun ? 0x1e293b : 0x334155 });
+    const ledMat = new THREE.MeshBasicMaterial({ color: isArctic ? 0x38bdf8 : isNightTun ? 0x22d3ee : 0xfde047 });
+    const pillarMat = new THREE.MeshLambertMaterial({ color: isArctic ? 0xe0f2fe : isNightTun ? 0x475569 : 0xcbd5e1 });
 
     // Spaced slender side stanchions & glowing amber LED beacons along both tunnel walls (ZERO overhead roof blocker!)
     const step = Math.max(4, Math.floor((iEnd - iStart) / 14));
@@ -2659,6 +2706,166 @@ export class GameRenderer {
       tent.add(pad, canopy, trim);
       group.add(tent);
       track.sceneryObstacles.push({ type: 'box', kind: 'tent', x: tx, z: tz, hx: 5.1, hz: 5.1, rotY: 0 });
+    }
+  }
+
+  // Vulkan-Kaldera GP: Glowing molten magma caldera pool, smoking volcanic cones with fiery craters & obsidian spires!
+  _buildVolcanoScenery(group, track) {
+    const northBase = track.bounds.minZ;
+    const basaltMat = new THREE.MeshLambertMaterial({ color: 0x272226 });
+    const ashMat = new THREE.MeshLambertMaterial({ color: 0x3d302e });
+    const lavaOuterMat = new THREE.MeshBasicMaterial({ color: 0xea3c0c });
+    const lavaCoreMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+    const emberMat = new THREE.MeshBasicMaterial({ color: 0xff6b1a });
+
+    // Glowing Molten Magma Pool inside the sunken central caldera floor!
+    const magmaLake = new THREE.Mesh(new THREE.CircleGeometry(46, 26).rotateX(-Math.PI / 2), lavaOuterMat);
+    magmaLake.position.set(-85, -4.6, -175);
+    const magmaCore = new THREE.Mesh(new THREE.CircleGeometry(24, 20).rotateX(-Math.PI / 2), lavaCoreMat);
+    magmaCore.position.set(-85, -4.3, -175);
+    group.add(magmaLake, magmaCore);
+
+    // Towering Volcanic Cones crowned with glowing fiery lava craters along the northern & side horizons!
+    const volcanoPeaks = [
+      [-310, northBase - 115, 76, 62],
+      [-55, northBase - 135, 92, 78],
+      [225, northBase - 120, 84, 68],
+      [track.bounds.maxX + 95, -145, 72, 58],
+      [track.bounds.minX - 95, -155, 70, 56]
+    ];
+    for (const [vx, vz, vr, vh] of volcanoPeaks) {
+      const vy = getTerrainHeight(track, vx, vz) - 8;
+      const cone = new THREE.Mesh(new THREE.CylinderGeometry(vr * 0.28, vr, vh, 9), basaltMat);
+      cone.position.set(vx, vy + vh * 0.5, vz);
+      const crater = new THREE.Mesh(new THREE.CircleGeometry(vr * 0.26, 12).rotateX(-Math.PI / 2), lavaCoreMat);
+      crater.position.set(vx, vy + vh + 0.4, vz);
+      const rimGlow = new THREE.Mesh(new THREE.TorusGeometry(vr * 0.28, 2.2, 6, 14).rotateX(Math.PI / 2), lavaOuterMat);
+      rimGlow.position.set(vx, vy + vh - 0.5, vz);
+      group.add(cone, crater, rimGlow);
+    }
+
+    // Jagged Obsidian Rock Spires & Glowing Ember Beacons (sightline-safe & solid colliders!)
+    const spireSpots = [
+      [125, -40, 14, 22], [175, -155, 16, 26], [-245, -145, 16, 24],
+      [-140, 55, 14, 20], [55, 65, 15, 22], [240, 145, 14, 19],
+      [-30, -30, 15, 21], [105, -200, 14, 22], [-275, 45, 14, 20]
+    ];
+    for (const [sx, sz, sr, sh] of spireSpots) {
+      if (!this._isSightlineClear(track, sx, sz, sr * 0.72, sh)) continue;
+      const sy = getTerrainHeight(track, sx, sz);
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(sr * 0.65, sh + 4, 5), ashMat);
+      spire.position.set(sx, sy + sh * 0.42, sz);
+      spire.rotation.y = sx * 0.13;
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(sr * 0.22, sh * 0.55, sr * 0.22), emberMat);
+      seam.position.set(sx, sy + sh * 0.28, sz + sr * 0.25);
+      group.add(spire, seam);
+      track.sceneryObstacles.push({ type: 'circle', kind: 'rock', x: sx, z: sz, r: sr * 0.62 });
+    }
+  }
+
+  // Gletscher-Ring (Arktis): Aurora Borealis sky ribbons, glacier lake, turquoise icebergs & frosted Arctic pines!
+  _buildArcticScenery(group, track) {
+    const northBase = track.bounds.minZ;
+    const iceMat = new THREE.MeshLambertMaterial({ color: 0xbae6fd });
+    const deepIceMat = new THREE.MeshLambertMaterial({ color: 0x38bdf8 });
+    const snowMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+    const lakeMat = new THREE.MeshLambertMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.82 });
+
+    // Shimmering Emerald-Cyan-Violet Aurora Borealis Ribbons arching across the northern polar sky!
+    const auroraDefs = [
+      { z: northBase - 140, y: 112, col: 0x34d399, op: 0.34, w: 680, h: 42, phase: 0 },
+      { z: northBase - 175, y: 130, col: 0x22d3ee, op: 0.26, w: 760, h: 48, phase: 1.4 },
+      { z: northBase - 205, y: 146, col: 0xa855f7, op: 0.18, w: 720, h: 38, phase: 2.8 }
+    ];
+    for (const a of auroraDefs) {
+      const geo = new THREE.PlaneGeometry(a.w, a.h, 28, 1);
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const px = p.getX(i);
+        p.setZ(i, Math.sin(px * 0.014 + a.phase) * 32);
+        p.setY(i, p.getY(i) + Math.cos(px * 0.011 + a.phase) * 10);
+      }
+      const ribbon = new THREE.Mesh(
+        geo,
+        new THREE.MeshBasicMaterial({ color: a.col, transparent: true, opacity: a.op, side: THREE.DoubleSide, depthWrite: false })
+      );
+      ribbon.position.set(0, a.y, a.z);
+      group.add(ribbon);
+    }
+
+    // Frozen Azure Glacier Lake safely north of the circuit
+    const iceLake = new THREE.Mesh(new THREE.CircleGeometry(54, 24).rotateX(-Math.PI / 2), lakeMat);
+    iceLake.position.set(40, -3.6, northBase - 55);
+    group.add(iceLake);
+
+    // Towering Faceted Glacier Peaks & Turquoise Icebergs outside track bounds
+    const bergs = [
+      [-320, northBase - 95, 58, 56],
+      [-70, northBase - 125, 74, 68],
+      [195, northBase - 110, 68, 62],
+      [track.bounds.maxX + 85, -110, 56, 52],
+      [track.bounds.minX - 85, -135, 54, 48]
+    ];
+    for (const [bx, bz, br, bh] of bergs) {
+      const by = getTerrainHeight(track, bx, bz) - 6;
+      const mainPeak = new THREE.Mesh(new THREE.ConeGeometry(br * 0.72, bh, 5), iceMat);
+      mainPeak.position.set(bx, by + bh * 0.5, bz);
+      mainPeak.rotation.y = bx * 0.07;
+      const crystal = new THREE.Mesh(new THREE.ConeGeometry(br * 0.42, bh * 0.72, 4), deepIceMat);
+      crystal.position.set(bx + br * 0.35, by + bh * 0.36, bz + br * 0.2);
+      group.add(mainPeak, crystal);
+    }
+
+    // Frosted Snow-Capped Pines & Ice Spires in sightline-safe infield & perimeter zones
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c4033 });
+    const pineMat = new THREE.MeshLambertMaterial({ color: 0x1e5645 });
+    const spots = [
+      [145, 70], [210, 145], [65, 85], [-45, 75], [-145, 65],
+      [175, -185], [35, -185], [-105, -185], [270, -25], [-260, -185],
+      [115, -55], [-20, -105], [250, 75], [-195, 195]
+    ];
+    for (let i = 0; i < spots.length; i++) {
+      const [px, pz] = spots[i];
+      if (!this._isSightlineClear(track, px, pz, 7.5, 15)) continue;
+      const py = getTerrainHeight(track, px, pz);
+      if (i % 3 === 0) {
+        // Faceted ice crystal cluster
+        const shard = new THREE.Mesh(new THREE.ConeGeometry(5.5, 14, 5), i % 2 === 0 ? iceMat : deepIceMat);
+        shard.position.set(px, py + 6.5, pz);
+        group.add(shard);
+        track.sceneryObstacles.push({ type: 'circle', kind: 'rock', x: px, z: pz, r: 4.4 });
+      } else {
+        // Frosted Arctic pine tree
+        const tree = new THREE.Group();
+        tree.position.set(px, py, pz);
+        const trk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.7, 3.2, 5), trunkMat);
+        trk.position.y = 1.6;
+        const c1 = new THREE.Mesh(new THREE.ConeGeometry(3.4, 5.4, 6), pineMat);
+        c1.position.y = 5.0;
+        const c2 = new THREE.Mesh(new THREE.ConeGeometry(2.5, 4.4, 6), snowMat);
+        c2.position.y = 8.2;
+        tree.add(trk, c1, c2);
+        group.add(tree);
+        track.sceneryObstacles.push({ type: 'circle', kind: 'tree', x: px, z: pz, r: 1.2 });
+      }
+    }
+
+    // Polar Research Outpost Geodesic Domes with warm beacon windows in open infield
+    const domeSpots = [[25, 115], [140, -10]];
+    const glowWinMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+    for (const [dx, dz] of domeSpots) {
+      if (!this._isSightlineClear(track, dx, dz, 10, 9)) continue;
+      const dy = getTerrainHeight(track, dx, dz);
+      const dome = new THREE.Group();
+      dome.position.set(dx, dy, dz);
+      const shell = new THREE.Mesh(new THREE.SphereGeometry(7.2, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), snowMat);
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(7.3, 7.3, 1.1, 12), deepIceMat);
+      ring.position.y = 0.55;
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 6), glowWinMat);
+      beacon.position.y = 7.4;
+      dome.add(shell, ring, beacon);
+      group.add(dome);
+      track.sceneryObstacles.push({ type: 'circle', kind: 'building', x: dx, z: dz, r: 7.2 });
     }
   }
 

@@ -601,6 +601,10 @@ class ApexMiniGP {
     const rainChance =
       track.theme === 'eifel' || track.theme === 'classic' || track.theme === 'brazil'
         ? 0.65
+        : track.theme === 'arctic'
+        ? 0.50
+        : track.theme === 'volcano'
+        ? 0.12
         : track.theme === 'dune' || track.theme === 'california'
         ? 0.25
         : 0.45;
