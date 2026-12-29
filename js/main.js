@@ -79,6 +79,7 @@ class ApexMiniGP {
       onScrubFlyover: (u) => this.scrubFlyover(u),
       onCloseFlyover: () => this.closeFlyover(),
       onDriveFromFlyover: () => this.driveFromFlyover(),
+      onSkipRaceIntro: () => this.skipRaceIntro(),
       onSelectPitCompound: (comp) => this.selectPitCompound(comp),
       onToggleSetting: (key) => this.toggleSetting(key),
       onSetSetting: (key, val, previewChannel) => this.setSetting(key, val, previewChannel),
@@ -107,7 +108,12 @@ class ApexMiniGP {
       speedMul: 1,
       paused: false,
       cameraMode: 'heli', // 'heli' | 'low' | 'pano'
-      includeBranch: false
+      includeBranch: false,
+      isRaceIntro: false,
+      introBadge: null,
+      introElapsed: 0,
+      transitionTimer: 0,
+      transitionDur: 0.85
     };
     this.currentTrack = buildTrack(TRACK_DEFS[0].id);
     this.cars = [];
@@ -387,6 +393,8 @@ class ApexMiniGP {
     this.flyover.trackIndex = idx;
     this.flyover.u = 0;
     this.flyover.paused = false;
+    this.flyover.isRaceIntro = false;
+    this.flyover.introBadge = null;
     this.flyover.includeBranch = Array.isArray(this.currentTrack.branches) && this.currentTrack.branches.length > 0;
 
     this.audio.setRacingActive(false);
@@ -419,14 +427,14 @@ class ApexMiniGP {
   }
 
   setFlyoverCameraMode(mode) {
-    if (this.state !== 'flyover') return;
+    if (this.state !== 'flyover' && this.state !== 'race_intro') return;
     if (mode !== 'heli' && mode !== 'low' && mode !== 'pano') return;
     this.flyover.cameraMode = mode;
-    this.ui.syncFlyoverUI(this.currentTrack, this.flyover, this.flyover.trackIndex, TRACK_DEFS.length);
+    this.ui.syncFlyoverUI(this.currentTrack, this.flyover, this.flyover.trackIndex, TRACK_DEFS.length, this.flyover.introBadge);
   }
 
   cycleFlyoverCameraMode() {
-    if (this.state !== 'flyover') return;
+    if (this.state !== 'flyover' && this.state !== 'race_intro') return;
     const modes = ['heli', 'low', 'pano'];
     const i = modes.indexOf(this.flyover.cameraMode);
     this.setFlyoverCameraMode(modes[(i + 1) % modes.length]);
@@ -455,8 +463,64 @@ class ApexMiniGP {
     if (this.ui.playMode === 'timetrial') {
       this.startTimeTrial(trackId);
     } else {
-      this.startSingleRace(trackId);
+      const id = this.championship.startSingleRace(trackId);
+      if (this.saveData.settings.qualifyingEnabled) {
+        this.startQualifying(id);
+      } else {
+        this.loadAndStartRace(id, { skipIntro: true });
+      }
     }
+  }
+
+  skipRaceIntro() {
+    if (this.state !== 'race_intro' || (this.flyover.introElapsed || 0) < 0.28) return;
+    this._beginIntroGridTransition();
+  }
+
+  _beginIntroGridTransition() {
+    if (this.state !== 'race_intro') return;
+    this.flyover.transitionTimer = 0;
+    this.flyover.transitionDur = 0.85;
+    this.renderer.startFlyoverToGridTransition(this.playerCar);
+    this.ui.setFlyoverFading(true);
+    this.state = 'intro_transition';
+  }
+
+  _beginGridCountdown() {
+    const opts = this.getRaceOptions();
+    if (this.renderer.flyoverActive) this.renderer.exitFlyoverMode();
+    this.ui.setFlyoverFading(false);
+    this.renderer.snapCameraToCar(this.playerCar);
+
+    this.raceTime = 0;
+    this.countdownTimer = 0;
+    this.countdownStep = 0;
+    this.finishCooldown = 0;
+    this.lastResult = null;
+    this.accumulator = 0;
+    this.lastFrameTime = performance.now();
+    this.launch = this._createFreshLaunchState();
+
+    this.ui.clearInputs();
+    this.ui.setCountdownLaunchMode(true);
+    this.ui.syncSettings(this.saveData.settings);
+    this.ui.setTrackHeader(
+      this.currentTrack,
+      opts.totalLaps,
+      this.championship.mode === 'championship'
+        ? { raceNumber: this.championship.raceIndex + 1, totalRaces: this.championship.trackOrder.length }
+        : null
+    );
+    this.ui.updateStartLights(0, false, true);
+    this.ui.updateLaunchBar(true, this.launch);
+    const compInfo = TIRE_COMPOUNDS[this.playerCar.tireCompound] || TIRE_COMPOUNDS.soft;
+    const rivalName = DRIVERS.find((d) => d.id === this.rivalDriverId)?.short || '';
+    const rivalTag = rivalName ? ` · ⭐ Rivale: ${rivalName}` : '';
+    this.ui.showBanner(`START P${this.playerCar.gridIndex + 1} · ${compInfo.emoji} ${compInfo.label}${rivalTag}`, 2.1);
+    this.ui.showScreen('race');
+
+    this.state = 'countdown';
+    this.audio.setRacingActive(false);
   }
 
   startTimeTrial(trackId) {
@@ -643,7 +707,7 @@ class ApexMiniGP {
     if (w.state === 'dry') w.wetness = Math.max(0, w.wetness - dt * 0.12);
   }
 
-  loadAndStartRace(trackId) {
+  loadAndStartRace(trackId, { skipIntro = false } = {}) {
     if (this.renderer.flyoverActive) this.renderer.exitFlyoverMode();
     applyCustomToPlayerDriver(this.saveData);
     this.sessionMode = 'race';
@@ -676,35 +740,47 @@ class ApexMiniGP {
     this.launch = this._createFreshLaunchState();
 
     this.renderer.buildCars(this.cars);
-    this.renderer.snapCameraToCar(this.playerCar);
+    snapshotCarStates(this.cars);
+    // Place all 8 F1 cars visibly on their starting grid slots before intro flyover or countdown!
+    this._renderExtras.weather = this.weather;
+    this._renderExtras.rivalDriverId = this.rivalDriverId;
+    this._renderExtras.ghostPose = null;
+    this._renderExtras.isFinalLap = false;
+    this.renderer.updateVisuals(this.cars, this.playerCar, this.currentTrack, 0.016, 1, this._renderExtras);
 
-    this.raceTime = 0;
-    this.countdownTimer = 0;
-    this.countdownStep = 0;
-    this.finishCooldown = 0;
-    this.lastResult = null;
-    this.accumulator = 0;
+    if (skipIntro) {
+      this._beginGridCountdown();
+      return;
+    }
 
-    this.ui.clearInputs();
-    this.ui.setCountdownLaunchMode(true);
-    this.ui.syncSettings(this.saveData.settings);
-    this.ui.setTrackHeader(
-      this.currentTrack,
-      opts.totalLaps,
+    // Automatic cinematic Pre-Race Broadcast Track Flyover (press Enter anytime for silky grid swoop!)
+    const trackIdx = Math.max(0, TRACK_DEFS.findIndex((t) => t.id === this.currentTrack.id));
+    const introBadge =
       this.championship.mode === 'championship'
-        ? { raceNumber: this.championship.raceIndex + 1, totalRaces: this.championship.trackOrder.length }
-        : null
-    );
-    this.ui.updateStartLights(0, false, true);
-    this.ui.updateLaunchBar(true, this.launch);
-    const compInfo = TIRE_COMPOUNDS[this.playerCar.tireCompound] || TIRE_COMPOUNDS.soft;
-    const rivalName = DRIVERS.find((d) => d.id === this.rivalDriverId)?.short || '';
-    const rivalTag = rivalName ? ` · ⭐ Rivale: ${rivalName}` : '';
-    this.ui.showBanner(`START P${this.playerCar.gridIndex + 1} · ${compInfo.emoji} ${compInfo.label}${rivalTag}`, 2.1);
-    this.ui.showScreen('race');
+        ? `GP ${this.championship.raceIndex + 1} / ${this.championship.trackOrder.length} · START P${this.playerCar.gridIndex + 1}`
+        : `STARTPLATZ P${this.playerCar.gridIndex + 1} · ${opts.totalLaps} RD`;
 
-    this.state = 'countdown';
+    this.flyover.trackIndex = trackIdx;
+    this.flyover.u = 0.015;
+    this.flyover.paused = false;
+    this.flyover.speedMul = 1;
+    this.flyover.cameraMode = 'heli';
+    this.flyover.includeBranch = false;
+    this.flyover.isRaceIntro = true;
+    this.flyover.introBadge = introBadge;
+    this.flyover.introElapsed = 0;
+
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+
+    this.renderer.enterFlyoverMode({ showCars: true });
     this.audio.setRacingActive(false);
+    this.ui.clearInputs();
+    this.ui.setCountdownLaunchMode(false);
+    this.ui.syncFlyoverUI(this.currentTrack, this.flyover, trackIdx, TRACK_DEFS.length, introBadge);
+    this.ui.showScreen('flyover');
+    this.state = 'race_intro';
   }
 
   togglePause(forcePause = false) {
@@ -1109,6 +1185,32 @@ class ApexMiniGP {
       }
       const liveInfo = this.renderer.renderTrackFlyover(this.currentTrack, this.flyover, frameDt);
       this.ui.updateFlyoverTelemetry(this.currentTrack, this.flyover, liveInfo, frameDt);
+      return;
+    }
+
+    if (this.state === 'race_intro') {
+      this.flyover.introElapsed = (this.flyover.introElapsed || 0) + frameDt;
+      if (this.currentTrack) {
+        const introDuration = Math.max(12, Math.min(18, (this.currentTrack.totalLength || 1400) / 185));
+        this.flyover.u += frameDt / introDuration;
+        if (this.flyover.u >= 0.985) {
+          this.flyover.u = 0.985;
+          this._beginIntroGridTransition();
+          return;
+        }
+      }
+      const liveInfo = this.renderer.renderTrackFlyover(this.currentTrack, this.flyover, frameDt);
+      this.ui.updateFlyoverTelemetry(this.currentTrack, this.flyover, liveInfo, frameDt);
+      return;
+    }
+
+    if (this.state === 'intro_transition') {
+      this.flyover.transitionTimer += frameDt;
+      const progress = Math.min(1, this.flyover.transitionTimer / Math.max(0.2, this.flyover.transitionDur));
+      this.renderer.renderFlyoverToGridTransition(this.currentTrack, progress, frameDt);
+      if (progress >= 1) {
+        this._beginGridCountdown();
+      }
       return;
     }
 

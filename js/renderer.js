@@ -96,13 +96,19 @@ export class GameRenderer {
     this._lastWetVisual = -1;
     this._lastCloudVisual = -1;
 
-    // Cinematic Track Flyover camera state
+    // Cinematic Track Flyover & Intro-to-Grid swoop camera state
     this.flyoverActive = false;
     this._flyPos = new THREE.Vector3();
     this._flyLook = new THREE.Vector3();
     this._flyDesiredPos = new THREE.Vector3();
     this._flyDesiredLook = new THREE.Vector3();
     this._flyInitialized = false;
+    this._transStartPos = new THREE.Vector3();
+    this._transStartLook = new THREE.Vector3();
+    this._transEndPos = new THREE.Vector3();
+    this._transEndLook = new THREE.Vector3();
+    this._transStartFov = 48;
+    this._transArcLift = 0;
 
     this._onResize = () => this.resize();
     window.addEventListener('resize', this._onResize);
@@ -4105,19 +4111,71 @@ export class GameRenderer {
   }
 
   // ==================== CINEMATIC 3D TRACK CAMERA FLYOVER ====================
-  enterFlyoverMode() {
+  enterFlyoverMode(options = {}) {
+    const showCars = Boolean(options.showCars);
     this.flyoverActive = true;
     this._flyInitialized = false;
     if (this.trackGroup) this.trackGroup.visible = true;
-    this.carGroup.visible = false;
-    this.skidMesh.visible = false;
-    this.particleMesh.visible = false;
+    this.carGroup.visible = showCars;
+    this.skidMesh.visible = showCars;
+    this.particleMesh.visible = showCars;
     this.slipstreamGroup.visible = false;
     if (this.rainMesh) this.rainMesh.visible = false;
     if (this.rivalMarker) this.rivalMarker.visible = false;
     if (this.playerPitBeacon) this.playerPitBeacon.visible = false;
     this.camera.far = 1280;
     this.camera.updateProjectionMatrix();
+  }
+
+  startFlyoverToGridTransition(playerCar) {
+    if (!playerCar) return;
+    this._transStartPos.copy(this.camera.position);
+    this._transStartLook.copy(this._flyLook);
+    this._transStartFov = this.camera.fov;
+
+    const isCompactPhone = Math.min(window.innerWidth, window.innerHeight) <= 500;
+    const baseHeight = isCompactPhone ? 49 : 62;
+    const horizDist = baseHeight * 0.6176;
+    const cy = playerCar.y || 0;
+    this._transEndPos.set(playerCar.x, cy + baseHeight, playerCar.z + horizDist);
+    this._transEndLook.set(playerCar.x, cy, playerCar.z);
+
+    const dist = this._transStartPos.distanceTo(this._transEndPos);
+    this._transArcLift = Math.min(38, dist * 0.09);
+    this.carGroup.visible = true;
+    this.skidMesh.visible = true;
+    this.particleMesh.visible = true;
+  }
+
+  renderFlyoverToGridTransition(track, rawProgress, dt) {
+    this.animTime += dt;
+    if (this.waterMesh) {
+      this.waterMesh.position.y = -0.32 + Math.sin(this.animTime * 2.1) * 0.06;
+    }
+    if (this.ferrisWheel) {
+      this.ferrisWheel.rotation.z = this.animTime * 0.22;
+    }
+    const t = Math.max(0, Math.min(1, rawProgress));
+    // Silky cubic ease-in-out swoop straight down onto the starting grid!
+    const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+    this._flyPos.lerpVectors(this._transStartPos, this._transEndPos, e);
+    this._flyPos.y += Math.sin(t * Math.PI) * this._transArcLift;
+    if (track && track.theme !== 'garage') {
+      const gY = getTerrainHeight(track, this._flyPos.x, this._flyPos.z);
+      if (this._flyPos.y < gY + 8) this._flyPos.y = gY + 8;
+    }
+    this._flyLook.lerpVectors(this._transStartLook, this._transEndLook, e);
+
+    const nextFov = this._transStartFov + (44 - this._transStartFov) * e;
+    if (Math.abs(this.camera.fov - nextFov) > 0.04) {
+      this.camera.fov = nextFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    this.camera.position.copy(this._flyPos);
+    this.camera.lookAt(this._flyLook);
+    this.render();
   }
 
   resetFlyoverCamera() {

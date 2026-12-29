@@ -741,7 +741,7 @@ export class SoundEngine {
 
     const isPaused = appState === 'paused';
     const isCountdown = appState === 'countdown';
-    const isFlyover = appState === 'flyover';
+    const isFlyover = appState === 'flyover' || appState === 'race_intro' || appState === 'intro_transition';
     const isRacing = appState === 'racing' || appState === 'finishing';
 
     // Smoothly track speed & boost energy for dynamic filter brightness & anthem drive!

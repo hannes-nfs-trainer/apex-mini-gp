@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=54">
+  <link rel="stylesheet" href="./css/style.css?v=55">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=54",
-        "./js/tracks.js": "./js/tracks.js?v=54",
-        "./js/physics.js": "./js/physics.js?v=54",
-        "./js/ai.js": "./js/ai.js?v=54",
-        "./js/ghost.js": "./js/ghost.js?v=54",
-        "./js/renderer.js": "./js/renderer.js?v=54",
-        "./js/audio.js": "./js/audio.js?v=54",
-        "./js/championship.js": "./js/championship.js?v=54",
-        "./js/ui.js": "./js/ui.js?v=54",
-        "./js/main.js": "./js/main.js?v=54"
+        "./js/config.js": "./js/config.js?v=55",
+        "./js/tracks.js": "./js/tracks.js?v=55",
+        "./js/physics.js": "./js/physics.js?v=55",
+        "./js/ai.js": "./js/ai.js?v=55",
+        "./js/ghost.js": "./js/ghost.js?v=55",
+        "./js/renderer.js": "./js/renderer.js?v=55",
+        "./js/audio.js": "./js/audio.js?v=55",
+        "./js/championship.js": "./js/championship.js?v=55",
+        "./js/ui.js": "./js/ui.js?v=55",
+        "./js/main.js": "./js/main.js?v=55"
       }
     }
   </script>
@@ -653,8 +653,8 @@
     <div class="flyover-top">
       <div class="flyover-info-card">
         <div class="flyover-live-row">
-          <span class="flyover-live-badge"><span class="flyover-live-dot"></span>STRECKEN-KAMERAFAHRT</span>
-          <span class="flyover-counter" id="flyover-counter">1 / 17</span>
+          <span class="flyover-live-badge"><span class="flyover-live-dot"></span><span id="flyover-live-text">STRECKEN-KAMERAFAHRT</span></span>
+          <span class="flyover-counter" id="flyover-counter">1 / 23</span>
           <span class="flyover-branch-pill hidden" id="flyover-branch-pill">🔀 ROUTE</span>
         </div>
         <h2 class="flyover-title" id="flyover-title">🇮🇹 Stilfser Joch</h2>
@@ -699,6 +699,21 @@
         <button id="btn-flyover-drive" class="btn btn-primary btn-sm fly-btn-drive" type="button">🏁 Jetzt fahren ▶</button>
       </div>
     </div>
+
+    <!-- Sleek Pre-Race Intro Skip Bar (shown automatically before every race!) -->
+    <div class="flyover-intro-bar" id="flyover-intro-bar">
+      <div class="flyover-intro-progress">
+        <div class="flyover-intro-fill" id="flyover-intro-fill"></div>
+      </div>
+      <div class="flyover-intro-actions">
+        <button id="btn-flyover-intro-cam" class="fly-btn" type="button" title="Kamera-Perspektive wechseln (C)">🚁 Helikopter</button>
+        <button id="btn-flyover-intro-skip" class="btn-intro-skip" type="button">
+          <kbd class="intro-kbd">↵ ENTER</kbd>
+          <span>Zum Start überspringen</span>
+          <span class="intro-skip-arrow">▶</span>
+        </button>
+      </div>
+    </div>
   </div>
 
   <!-- Championship Podium Overlay -->
@@ -736,6 +751,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=54"></script>
+  <script type="module" src="./js/main.js?v=55"></script>
 </body>
 </html>

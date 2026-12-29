@@ -53,6 +53,7 @@ export class UIController {
     this.activeMenuTab = 'race'; // 'race' | 'settings'
     this.activeGarageTab = 'upgrades';
     this.flyoverActive = false;
+    this.flyoverIsRaceIntro = false;
     this._isScrubbingFlyover = false;
     this._flyCache = {};
     this._flyHudAccum = 1;
@@ -269,6 +270,7 @@ export class UIController {
 
       flyoverOverlay: document.getElementById('flyover-overlay'),
       flyoverInfoCard: document.querySelector('#flyover-overlay .flyover-info-card'),
+      flyoverLiveText: document.getElementById('flyover-live-text'),
       flyoverCounter: document.getElementById('flyover-counter'),
       flyoverBranchPill: document.getElementById('flyover-branch-pill'),
       flyoverTitle: document.getElementById('flyover-title'),
@@ -285,7 +287,10 @@ export class UIController {
       btnFlyoverSpeed: document.getElementById('btn-flyover-speed'),
       btnFlyoverBranch: document.getElementById('btn-flyover-branch'),
       flyoverCamPills: Array.from(document.querySelectorAll('#flyover-cam-pills .fly-cam-pill')),
-      btnFlyoverDrive: document.getElementById('btn-flyover-drive')
+      btnFlyoverDrive: document.getElementById('btn-flyover-drive'),
+      flyoverIntroFill: document.getElementById('flyover-intro-fill'),
+      btnFlyoverIntroCam: document.getElementById('btn-flyover-intro-cam'),
+      btnFlyoverIntroSkip: document.getElementById('btn-flyover-intro-skip')
     };
 
     this.minimapCtx = this.els.minimapCanvas.getContext('2d');
@@ -595,6 +600,18 @@ export class UIController {
         if (this.cb.onDriveFromFlyover) this.cb.onDriveFromFlyover();
       });
     }
+    if (this.els.btnFlyoverIntroSkip) {
+      this.els.btnFlyoverIntroSkip.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onSkipRaceIntro) this.cb.onSkipRaceIntro();
+      });
+    }
+    if (this.els.btnFlyoverIntroCam) {
+      this.els.btnFlyoverIntroCam.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onCycleFlyoverCameraMode) this.cb.onCycleFlyoverCameraMode();
+      });
+    }
     if (this.els.flyoverScrubber) {
       this.els.flyoverScrubber.addEventListener('pointerdown', () => {
         this._isScrubbingFlyover = true;
@@ -790,9 +807,23 @@ export class UIController {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (down) this.cb.onUnlockAudio();
 
-      // Dedicated keyboard controls while watching a Track Camera Flyover
+      // Dedicated keyboard controls while watching a Track Camera Flyover or Pre-Race Intro
       if (this.flyoverActive) {
         if (!down) return;
+        if (this.flyoverIsRaceIntro) {
+          if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+            e.preventDefault();
+            if (!e.repeat && this.cb.onSkipRaceIntro) this.cb.onSkipRaceIntro();
+          } else if (e.code === 'KeyC' && !e.repeat) {
+            if (this.cb.onCycleFlyoverCameraMode) this.cb.onCycleFlyoverCameraMode();
+          } else if (e.code === 'Escape' && !e.repeat) {
+            e.preventDefault();
+            if (this.cb.onCloseFlyover) this.cb.onCloseFlyover();
+          } else if (e.code === 'KeyM' && !e.repeat) {
+            this.cb.onToggleSetting('soundEnabled');
+          }
+          return;
+        }
         if (e.code === 'Escape') {
           e.preventDefault();
           if (this.cb.onCloseFlyover) this.cb.onCloseFlyover();
@@ -807,7 +838,7 @@ export class UIController {
           if (this.cb.onStepFlyoverTrack) this.cb.onStepFlyoverTrack(1);
         } else if (e.code === 'KeyC') {
           if (this.cb.onCycleFlyoverCameraMode) this.cb.onCycleFlyoverCameraMode();
-        } else if (e.code === 'Enter') {
+        } else if (e.code === 'Enter' || e.code === 'NumpadEnter') {
           e.preventDefault();
           if (this.cb.onDriveFromFlyover) this.cb.onDriveFromFlyover();
         } else if (e.code === 'KeyM' && !e.repeat) {
@@ -1095,6 +1126,7 @@ export class UIController {
       card.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
+          e.stopPropagation();
           activateCard();
         }
       });
@@ -1391,15 +1423,28 @@ export class UIController {
     }
   }
 
-  syncFlyoverUI(track, flyState, trackIdx, trackCount) {
+  setFlyoverFading(fading) {
+    if (this.els.flyoverOverlay) {
+      this.els.flyoverOverlay.classList.toggle('is-fading-out', Boolean(fading));
+    }
+  }
+
+  syncFlyoverUI(track, flyState, trackIdx, trackCount, badgeOverride = null) {
     if (!track || !this.els.flyoverOverlay) return;
     this._flyCache = {};
     this._flyHudAccum = 1;
+    const isIntro = Boolean(flyState.isRaceIntro);
+    this.flyoverIsRaceIntro = isIntro;
+    this.els.flyoverOverlay.classList.toggle('is-race-intro', isIntro);
+    this.els.flyoverOverlay.classList.remove('is-fading-out');
+    if (this.els.flyoverLiveText) {
+      this.els.flyoverLiveText.textContent = isIntro ? 'RENN-VORSCHAU' : 'STRECKEN-KAMERAFAHRT';
+    }
     if (this.els.flyoverInfoCard) {
       this.els.flyoverInfoCard.style.borderLeftColor = track.accentColor || '#ff3b30';
     }
     if (this.els.flyoverCounter) {
-      this.els.flyoverCounter.textContent = `${trackIdx + 1} / ${trackCount}`;
+      this.els.flyoverCounter.textContent = badgeOverride || `${trackIdx + 1} / ${trackCount}`;
     }
     if (this.els.flyoverTitle) {
       this.els.flyoverTitle.textContent = `${track.flag || ''} ${track.name}`.trim();
@@ -1432,6 +1477,13 @@ export class UIController {
         pill.classList.toggle('active', pill.dataset.cam === flyState.cameraMode);
       });
     }
+    if (this.els.btnFlyoverIntroCam) {
+      const camLabels = { heli: '🚁 Helikopter', low: '🏎️ Tiefflug', pano: '🌐 Panorama' };
+      this.els.btnFlyoverIntroCam.textContent = camLabels[flyState.cameraMode] || '🚁 Helikopter';
+    }
+    if (this.els.flyoverIntroFill && isIntro) {
+      this.els.flyoverIntroFill.style.width = `${Math.round(((flyState.u % 1) + 1) % 1 * 100)}%`;
+    }
     if (this.els.btnFlyoverDrive) {
       this.els.btnFlyoverDrive.textContent =
         this.playMode === 'timetrial' ? '⏱️ Zeitfahren starten ▶' : '🏁 Jetzt fahren ▶';
@@ -1452,6 +1504,9 @@ export class UIController {
     if (c.pct !== pct) {
       c.pct = pct;
       if (this.els.flyoverPct) this.els.flyoverPct.textContent = `${pct}%`;
+      if (flyState.isRaceIntro && this.els.flyoverIntroFill) {
+        this.els.flyoverIntroFill.style.width = `${pct}%`;
+      }
     }
     if (c.sector !== sector) {
       c.sector = sector;
