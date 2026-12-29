@@ -87,6 +87,9 @@ export function createCarState(driver, gridSlot, gridIndex, track = null) {
     // Individual F1 team pit box state machine
     pitState: 'none',      // 'none' | 'entering' | 'servicing' | 'exiting'
     pitS: 0,
+    pitEntryStartS: 0,
+    pitEntryOffX: 0,
+    pitEntryOffZ: 0,
     pitTimer: 0,
     pitDuration: PHYSICS.pitStopDuration,
     pitLift: 0,            // 0..1 vertical jack lift animation during tire change
@@ -248,26 +251,33 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const isOffroad = q.surface === 'grass' || q.surface === 'gravel' || q.surface === 'sand';
   const isCurb = q.surface === 'curb';
 
-  // Pit lane entry trigger (requires steering deliberately off the main asphalt into the pit entry lane!)
+  // Smooth Pit Lane Entry Trigger (captures exact entry offset -> ZERO lateral snap or nose jerk!)
   const canPit = !car.finished && !car.hasPittedThisLap && car.lap >= 1 && car.lap <= totalLaps;
   if (canPit && (pitStopsEnabled || car.isPlayer)) {
     const pit = q.pitInfo;
-    const nearPitEntry = pit.index >= 2 && pit.index <= 28 && pit.dist < track.pitHalfWidth + 1.1;
+    const nearPitEntry = pit.index >= 1 && pit.index <= 30 && pit.dist < track.pitHalfWidth + 1.5;
     const enteringManually =
       car.isPlayer &&
       nearPitEntry &&
       fwdSpeed > 3 &&
-      q.lateral < -(track.halfWidth + 0.65);
+      q.lateral < -(track.halfWidth - 0.6);
     const enteringAI = !car.isPlayer && controls.wantPit && pit.index <= 34 && pit.dist < track.pitHalfWidth + 3.6;
 
     if (enteringManually || enteringAI) {
+      const startPitS = Math.max(0, pit.sample.s);
+      const startPt = samplePitAtS(track, startPitS);
       car.pitState = 'entering';
-      car.pitS = Math.max(0, pit.sample.s);
+      car.pitS = startPitS;
+      car.pitEntryStartS = startPitS;
+      car.pitEntryOffX = car.x - startPt.x;
+      car.pitEntryOffZ = car.z - startPt.z;
       car.pitEvent = 'enter';
       car.slipAmount = 0;
       car.driftIntensity = 0;
       car.driftVisualAngle = 0;
       car.isDrifting = false;
+      car.skidding = false;
+      stepPitSequence(car, track, raceTime, dt, totalLaps, upg);
       return;
     }
   }
@@ -980,51 +990,70 @@ function stepPitSequence(car, track, raceTime, dt, totalLaps, upg = null) {
   car.pitDuration = pitDuration;
 
   const box = track.pitBoxes[car.pitSlot] || track.pitBoxes[0];
-  const pullInDist = 15; // Start angling from fast lane into team bay 15u before box
+  const pullInDist = 20;  // Smooth cinematic diagonal turn-in from fast lane to team pit bay
+  const pullOutDist = 18; // Smooth diagonal merge back onto pit fast lane
 
   if (car.pitState === 'entering') {
     car.pitLift = 0;
     car.pitWheelPull = 0;
     car.pitPhase = 'idle';
-    const distToBox = box.pitS - car.pitS;
-    const targetSpeed =
-      distToBox < pullInDist
-        ? Math.max(3.8, (distToBox / pullInDist) * pitSpeed)
-        : pitSpeed;
+    const distToBox = Math.max(0, box.pitS - car.pitS);
+
+    // Progressive F1 Pit Limiter deceleration: smooth braking into the pit speed limit & gentle stop on the marks!
+    let targetSpeed = pitSpeed;
+    if (distToBox < pullInDist) {
+      const stopT = distToBox / pullInDist;
+      targetSpeed = Math.max(2.6, pitSpeed * Math.pow(stopT, 0.72));
+    }
     const prevSpd = car.speed;
-    car.speed += (targetSpeed - car.speed) * Math.min(1, dt * 6.8);
-    // Realistic brake nose-dip as the car stops onto its pit box marks!
-    const brakeDip = Math.max(0, Math.min(0.04, (prevSpd - car.speed) * 0.05));
-    car.accelPitch += (brakeDip - car.accelPitch) * Math.min(1, dt * 10);
-    car.bodyRoll += (0 - car.bodyRoll) * Math.min(1, dt * 10);
+    const brakeLerp = distToBox < pullInDist ? 5.6 : 3.8;
+    car.speed += (targetSpeed - car.speed) * Math.min(1, dt * brakeLerp);
+    const brakeDip = Math.max(0, Math.min(0.032, (prevSpd - car.speed) * 0.04));
+    car.accelPitch += (brakeDip - car.accelPitch) * Math.min(1, dt * 8);
+    car.bodyRoll += (0 - car.bodyRoll) * Math.min(1, dt * 8);
+    car.smoothSteer += (0 - car.smoothSteer) * Math.min(1, dt * 6);
+    car.steerAngle += (0 - car.steerAngle) * Math.min(1, dt * 8);
     car.pitS += car.speed * dt;
 
     const pt = samplePitAtS(track, Math.min(car.pitS, box.pitS));
-    // Smoothly blend lateral position from fast lane (0) into this team's pit bay (-4.0)
-    let blend = 0;
+    const ptAhead = samplePitAtS(track, Math.min(car.pitS + 5.0, box.pitS));
+
+    // Smoothly decay initial entry offset over first 26u -> ZERO teleport or sideways jerk!
+    const entryTraveled = Math.max(0, car.pitS - (car.pitEntryStartS || 0));
+    const entryT = Math.min(1, entryTraveled / 26);
+    const entryRemain = 1 - entryT * entryT * (3 - 2 * entryT);
+
+    // Smoothly blend lateral position from fast lane (0) into this team's pit bay
+    let pullBlend = 0;
+    let pullBlendAhead = 0;
     if (distToBox < pullInDist) {
       const t = Math.max(0, Math.min(1, 1 - distToBox / pullInDist));
-      blend = t * t * (3 - 2 * t); // smoothstep
+      pullBlend = t * t * (3 - 2 * t);
+    }
+    const distAhead = Math.max(0, box.pitS - Math.min(car.pitS + 5.0, box.pitS));
+    if (distAhead < pullInDist) {
+      const ta = Math.max(0, Math.min(1, 1 - distAhead / pullInDist));
+      pullBlendAhead = ta * ta * (3 - 2 * ta);
     }
 
-    const goalX = pt.x + (box.boxX - box.fastX) * blend;
-    const goalZ = pt.z + (box.boxZ - box.fastZ) * blend;
+    const bayDx = box.boxX - box.fastX;
+    const bayDz = box.boxZ - box.fastZ;
+    car.x = pt.x + bayDx * pullBlend + (car.pitEntryOffX || 0) * entryRemain;
+    car.z = pt.z + bayDz * pullBlend + (car.pitEntryOffZ || 0) * entryRemain;
 
-    const prevX = car.x;
-    const prevZ = car.z;
-    car.x += (goalX - car.x) * Math.min(1, dt * 10);
-    car.z += (goalZ - car.z) * Math.min(1, dt * 10);
-
-    const mvx = car.x - prevX;
-    const mvz = car.z - prevZ;
-    if (Math.hypot(mvx, mvz) > 0.02) {
-      const moveHeading = Math.atan2(mvx, mvz);
-      car.heading = wrapAngle(car.heading + wrapAngle(moveHeading - car.heading) * Math.min(1, dt * 10));
-    }
+    // Analytic curve tangent heading -> silky smooth nose alignment (zero position-delta twitch!)
+    const entryAheadT = Math.min(1, (entryTraveled + 5.0) / 26);
+    const entryAheadRemain = 1 - entryAheadT * entryAheadT * (3 - 2 * entryAheadT);
+    const aheadX = ptAhead.x + bayDx * pullBlendAhead + (car.pitEntryOffX || 0) * entryAheadRemain;
+    const aheadZ = ptAhead.z + bayDz * pullBlendAhead + (car.pitEntryOffZ || 0) * entryAheadRemain;
+    const tx = aheadX - car.x;
+    const tz = aheadZ - car.z;
+    const targetHeading = Math.hypot(tx, tz) > 0.25 ? Math.atan2(tx, tz) : Math.atan2(box.tx, box.tz);
+    car.heading = wrapAngle(car.heading + wrapAngle(targetHeading - car.heading) * Math.min(1, dt * 8.5));
     car.vx = Math.sin(car.heading) * car.speed;
     car.vz = Math.cos(car.heading) * car.speed;
 
-    if (car.pitS >= box.pitS - 0.5) {
+    if (car.pitS >= box.pitS - 0.35) {
       car.pitState = 'servicing';
       car.pitTimer = 0;
       car.pitStartTire = car.tireHealth;
@@ -1119,45 +1148,57 @@ function stepPitSequence(car, track, raceTime, dt, totalLaps, upg = null) {
     car.pitLift = 0;
     car.pitWheelPull = 0;
     car.pitPhase = 'idle';
-    const mergeBoost = car.pitS > track.pitLength * 0.80 ? Math.max(32, pitSpeed + 6) : pitSpeed + 2;
+    // Smoothly accelerate out of box -> pit limiter -> fast seamless merge onto main straight!
+    const exitFrac = car.pitS / Math.max(1, track.pitLength);
+    const mergeRamp = Math.max(0, Math.min(1, (exitFrac - 0.72) / 0.28));
+    const mergeBoost = pitSpeed + 1.5 + mergeRamp * mergeRamp * Math.max(16, 42 - pitSpeed);
     const prevSpd = car.speed;
-    car.speed += (mergeBoost - car.speed) * Math.min(1, dt * 6.2);
-    // Rear squat on pit-box launch!
-    const launchSquat = Math.max(-0.035, Math.min(0, -(car.speed - prevSpd) * 0.05));
-    car.accelPitch += (launchSquat - car.accelPitch) * Math.min(1, dt * 10);
+    car.speed += (mergeBoost - car.speed) * Math.min(1, dt * 4.8);
+    // Subtle rear squat on pit-box launch!
+    const launchSquat = Math.max(-0.030, Math.min(0, -(car.speed - prevSpd) * 0.045));
+    car.accelPitch += (launchSquat - car.accelPitch) * Math.min(1, dt * 8);
+    car.bodyRoll += (0 - car.bodyRoll) * Math.min(1, dt * 8);
+    car.smoothSteer = 0;
+    car.steerAngle += (0 - car.steerAngle) * Math.min(1, dt * 10);
+    car.smoothThrottle += (0.88 - car.smoothThrottle) * Math.min(1, dt * 5);
     car.pitS += car.speed * dt;
 
-    const pt = samplePitAtS(track, car.pitS);
-    const outDist = car.pitS - box.pitS;
+    const pt = samplePitAtS(track, Math.min(car.pitS, track.pitLength));
+    const ptAhead = samplePitAtS(track, Math.min(car.pitS + 5.5, track.pitLength));
+    const outDist = Math.max(0, car.pitS - box.pitS);
     let blend = 0;
-    if (outDist < pullInDist) {
-      const t = Math.max(0, Math.min(1, 1 - outDist / pullInDist));
+    let blendAhead = 0;
+    if (outDist < pullOutDist) {
+      const t = Math.max(0, Math.min(1, 1 - outDist / pullOutDist));
       blend = t * t * (3 - 2 * t);
     }
-
-    const goalX = pt.x + (box.boxX - box.fastX) * blend;
-    const goalZ = pt.z + (box.boxZ - box.fastZ) * blend;
-
-    const prevX = car.x;
-    const prevZ = car.z;
-    car.x += (goalX - car.x) * Math.min(1, dt * 10);
-    car.z += (goalZ - car.z) * Math.min(1, dt * 10);
-
-    const mvx = car.x - prevX;
-    const mvz = car.z - prevZ;
-    if (Math.hypot(mvx, mvz) > 0.02) {
-      const moveHeading = Math.atan2(mvx, mvz);
-      car.heading = wrapAngle(car.heading + wrapAngle(moveHeading - car.heading) * Math.min(1, dt * 10));
+    const outDistAhead = outDist + 5.5;
+    if (outDistAhead < pullOutDist) {
+      const ta = Math.max(0, Math.min(1, 1 - outDistAhead / pullOutDist));
+      blendAhead = ta * ta * (3 - 2 * ta);
     }
+
+    const bayDx = box.boxX - box.fastX;
+    const bayDz = box.boxZ - box.fastZ;
+    car.x = pt.x + bayDx * blend;
+    car.z = pt.z + bayDz * blend;
+
+    const aheadX = ptAhead.x + bayDx * blendAhead;
+    const aheadZ = ptAhead.z + bayDz * blendAhead;
+    const tx = aheadX - car.x;
+    const tz = aheadZ - car.z;
+    const targetHeading = Math.hypot(tx, tz) > 0.25 ? Math.atan2(tx, tz) : Math.atan2(pt.tx, pt.tz);
+    car.heading = wrapAngle(car.heading + wrapAngle(targetHeading - car.heading) * Math.min(1, dt * 8.5));
     car.vx = Math.sin(car.heading) * car.speed;
     car.vz = Math.cos(car.heading) * car.speed;
 
-    if (car.pitS >= track.pitLength - 1.2) {
+    if (car.pitS >= track.pitLength - 0.6) {
       car.pitState = 'none';
       car.pitEvent = 'exit';
     }
   }
 
+  snapCarToTrackSurface(car, track);
   const q = queryTrackSurface(track, car.x, car.z, car.trackIndex);
   car.trackIndex = q.index;
   updateLapProgress(car, track, q.sample, raceTime, totalLaps, false);

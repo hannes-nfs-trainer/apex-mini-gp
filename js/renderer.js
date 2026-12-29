@@ -723,17 +723,24 @@ export class GameRenderer {
    * - 8 Animated Pit Crews (6 mechanics per team box!)
    */
   _buildFormula1PitLane(group, track) {
-    // Fast lane + working apron asphalt tapers cleanly at pit entry & exit (ZERO ugly rectangular overlap!)
-    const pitAsphaltTex = createAsphaltTexture('#282d35', true);
+    // 5. Seamless Pit Lane Asphalt (y = 0.044: cleanly above curb 0.025 -> ZERO z-fighting, 6mm below main asphalt 0.05!)
+    const pitAsphaltTex = createAsphaltTexture(track.env.asphaltColor || '#282d35', true);
     this.trackResources.textures.push(pitAsphaltTex);
+    const pitAsphaltMat = new THREE.MeshPhongMaterial({
+      map: pitAsphaltTex,
+      color: 0xffffff,
+      specular: 0x0f172a,
+      shininess: 10
+    });
+    this.roadAsphaltMats.push(pitAsphaltMat);
     const pitGeo = createPitRibbonGeometry(
       track.pitSamples,
       track.pitHalfWidth,
       track.pitApronWidth,
-      0.025, // Flush alongside main curb (0.025) & cleanly 2.5cm beneath main asphalt (0.05) at entry/exit merge!
+      0.044,
       10
     );
-    group.add(new THREE.Mesh(pitGeo, new THREE.MeshLambertMaterial({ map: pitAsphaltTex })));
+    group.add(new THREE.Mesh(pitGeo, pitAsphaltMat));
 
     // Pit Entry Glowing Green Chevrons leading cleanly off the main straight
     const arrowTex = createChevronTexture();
@@ -751,18 +758,18 @@ export class GameRenderer {
       const plane = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 4.4), mat);
       plane.rotation.x = -Math.PI / 2;
       plane.rotation.z = Math.atan2(-pt.tz, pt.tx);
-      plane.position.set(pt.x, 0.048, pt.z);
+      plane.position.set(pt.x, 0.058, pt.z);
       group.add(plane);
     }
 
-    // White speed-limit entry & exit lines across pit lane
+    // Yellow speed-limit entry & exit lines across pit lane
     const lineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     for (const idx of [20, track.pitSamples.length - 21]) {
       const pt = track.pitSamples[idx];
       const line = new THREE.Mesh(new THREE.PlaneGeometry(track.pitHalfWidth * 2 + track.pitApronWidth, 0.65), lineMat);
       line.rotation.x = -Math.PI / 2;
       line.rotation.z = Math.atan2(-pt.tx, -pt.tz);
-      line.position.set(pt.x + pt.nx * (-track.pitApronWidth * 0.5), 0.046, pt.z + pt.nz * (-track.pitApronWidth * 0.5));
+      line.position.set(pt.x + pt.nx * (-track.pitApronWidth * 0.5), 0.054, pt.z + pt.nz * (-track.pitApronWidth * 0.5));
       group.add(line);
     }
 
@@ -851,7 +858,7 @@ export class GameRenderer {
       );
       boxPlane.rotation.x = -Math.PI / 2;
       boxPlane.rotation.z = Math.atan2(-box.tz, box.tx);
-      boxPlane.position.set(box.boxX, 0.044, box.boxZ);
+      boxPlane.position.set(box.boxX, 0.052, box.boxZ);
       group.add(boxPlane);
 
       // Extra glowing indicator arrow hovering behind player's OWN pit box (#1 APEX)!
@@ -3306,14 +3313,33 @@ export class GameRenderer {
       this.camTarget.y += (playerRenderY - this.camTarget.y) * followAlpha;
       this.camTarget.z += (targetZ - this.camTarget.z) * followAlpha;
 
+      // Smooth continuous pit-lane camera zoom (glides gracefully into your team box & gently back out on exit!)
       const speedRatio = Math.min(1, Math.abs(playerCar.speed) / PHYSICS.maxSpeed);
-      const targetZoom =
-        playerCar.pitState === 'servicing'
-          ? (isCompactPhone ? -14 : -20)
-          : playerCar.pitState === 'entering'
-          ? (isCompactPhone ? -7 : -10)
-          : speedRatio * (isCompactPhone ? 7.5 : 10.0);
-      this.camZoomExtra += (targetZoom - this.camZoomExtra) * (1 - Math.exp(-3.6 * dt));
+      const inPit = playerCar.pitState !== 'none';
+      const pitCloseTarget = isCompactPhone ? -12 : -18;
+      let targetZoom = speedRatio * (isCompactPhone ? 7.5 : 10.0);
+      if (playerCar.pitState === 'servicing') {
+        targetZoom = pitCloseTarget;
+      } else if (playerCar.pitState === 'entering') {
+        const pBox = track.pitBoxes[playerCar.pitSlot] || track.pitBoxes[0];
+        const approach = Math.max(0, Math.min(1, 1 - Math.max(0, pBox.pitS - playerCar.pitS) / Math.max(40, pBox.pitS)));
+        const sApp = approach * approach * (3 - 2 * approach);
+        targetZoom = pitCloseTarget * (0.28 + 0.72 * sApp);
+      } else if (playerCar.pitState === 'exiting') {
+        const pBox = track.pitBoxes[playerCar.pitSlot] || track.pitBoxes[0];
+        const remSpan = Math.max(30, track.pitLength - pBox.pitS);
+        const exitProg = Math.max(0, Math.min(1, (playerCar.pitS - pBox.pitS) / remSpan));
+        const sExit = exitProg * exitProg * (3 - 2 * exitProg);
+        targetZoom = pitCloseTarget * (1 - sExit) + (speedRatio * (isCompactPhone ? 7.5 : 10.0)) * sExit;
+      }
+      const zoomRate = inPit ? 2.6 : 3.6;
+      this.camZoomExtra += (targetZoom - this.camZoomExtra) * (1 - Math.exp(-zoomRate * dt));
+
+      // Gently reduce look-ahead in pit lane so camera centers peacefully on car & pit crew
+      if (inPit) {
+        this.camLookAhead.x *= Math.exp(-3.2 * dt);
+        this.camLookAhead.z *= Math.exp(-3.2 * dt);
+      }
 
       // Subtle dynamic FOV rush when Drift Boost, DRS, Launch or Slipstream Slingshot fires!
       const boostActive =
