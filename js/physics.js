@@ -70,6 +70,8 @@ export function createCarState(driver, gridSlot, gridIndex, track = null) {
     drsActiveTimer: 0,        // active manual DRS/Boost timer
     drsActive: false,
     launchBoostTimer: 0,      // Launch Control green-zone start boost
+    launchBoostPower: 1.0,    // 1.0 = Perfect start, 0.55 = Good start
+    launchWheelspinTimer: 0,  // Over-rev redline wheelspin bog at start
     backfireTimer: 0,         // blue exhaust flame pop on hard braking
     backfireCooldown: 0,
     kerbSparks: false,        // yellow-orange floor sparks on fast kerbs
@@ -361,11 +363,18 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     boostAccelMul *= PHYSICS.drsAccelBoost;
   }
 
-  // Launch Control Green-Zone Start Boost!
+  // Launch Control Green-Zone Start Boost (scales smoothly between Good & Perfect!)
   if ((car.launchBoostTimer || 0) > 0) {
     car.launchBoostTimer = Math.max(0, car.launchBoostTimer - dt);
-    topSpeed *= PHYSICS.launchBoostSpeed;
-    boostAccelMul *= PHYSICS.launchBoostAccel;
+    const lp = car.launchBoostPower ?? 1.0;
+    topSpeed *= 1 + (PHYSICS.launchBoostSpeed - 1) * lp;
+    boostAccelMul *= 1 + (PHYSICS.launchBoostAccel - 1) * lp;
+  }
+
+  // Launch Control Redline Over-Rev Wheelspin Bog (brief traction loss if player held/mashed gas!)
+  if ((car.launchWheelspinTimer || 0) > 0) {
+    car.launchWheelspinTimer = Math.max(0, car.launchWheelspinTimer - dt);
+    boostAccelMul *= 0.72;
   }
 
   // Light Damage top-speed penalty (max -10%, repaired cleanly on next pit stop!)
@@ -425,18 +434,20 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const brkRate = rawBrake > car.smoothBrake ? 15.0 : 18.0;
   car.smoothBrake += (rawBrake - car.smoothBrake) * Math.min(1, dt * brkRate);
 
-  // Speed-adaptive silky steering smoothing (eliminates jerky thumb micro-tremors at high speed!)
+  // Speed-adaptive silky steering smoothing (calm on straights, controlled on both keyboard & touch!)
   const spdNormSmooth = Math.min(1, Math.abs(fwdSpeed) / PHYSICS.maxSpeed);
   let steerSmoothRate;
   if (!car.isPlayer) {
     steerSmoothRate = 15.0;
   } else {
-    // Calm & velvety at 250-300 km/h (6.2), agile in slow hairpins (10.5), livelier when drifting!
-    const baseRate = (10.6 - spdNormSmooth * 4.4) + car.driftIntensity * 3.2;
+    // Digital keyboard gets gentler build-up so short taps make micro-adjustments instead of snapping!
+    const baseRate = controls.isAnalogSteer
+      ? (8.6 - spdNormSmooth * 3.4) + car.driftIntensity * 1.8
+      : (6.6 - spdNormSmooth * 2.8) + car.driftIntensity * 1.4;
     if (Math.abs(rawSteer) < 0.05) {
-      steerSmoothRate = baseRate * 1.25; // Clean, gentle self-centering
+      steerSmoothRate = baseRate * 1.65; // Crisp, natural self-centering on release
     } else if (rawSteer * car.smoothSteer < 0) {
-      steerSmoothRate = baseRate * 1.38; // Smooth, controlled counter-steer
+      steerSmoothRate = baseRate * 1.48; // Smooth, controlled counter-steer
     } else {
       steerSmoothRate = baseRate;
     }
@@ -447,11 +458,14 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const brake = car.smoothBrake;
   const steer = car.smoothSteer;
 
-  // Natural & Effortless Drift Triggering — BLOCKED when tires are ruined (<= 12%)!
+  // Drift Triggering:
+  // - In GRIP mode: clean, pure grip line — Drift activates ONLY via explicit Drift input (Shift / Brake-Slide / Brake+Gas / Tap-Drift)!
+  // - In DRIFT mode: effortless automatic power-sliding in corners once steer > 0.44!
   const firmCornerPush =
     car.isPlayer &&
+    handlingMode === 'drift' &&
     fwdSpeed > 18 &&
-    Math.abs(steer) > (handlingMode === 'drift' ? 0.32 : 0.54) &&
+    Math.abs(steer) > 0.44 &&
     (throttle > 0.25 || brake > 0.12);
   const driftRequested =
     !isOffroad &&
@@ -595,10 +609,11 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const targetAccelPitch = Math.max(-0.036, Math.min(0.048, -longAccel * 0.00078));
   car.accelPitch += (targetAccelPitch - car.accelPitch) * Math.min(1, dt * 11);
 
-  // Fluid, Speed-Sensitive Steering + Stronger Drift Turn-In Bite + Trail-Braking!
-  // Faster speed = calmer, wider, more natural steering; entering a Drift opens steering angle & bites harder into the apex!
+  // Fluid, Speed-Sensitive Steering + Controlled Drift Turn-In + Trail-Braking!
+  // Faster speed = calmer, wider, planted F1 steering; adjustable via player steerSensitivity setting!
   const absSpeed = Math.abs(fwdSpeed);
   const trailBrake = brake * Math.min(1, absSpeed / 20);
+  const playerSteerSens = Math.max(0.55, Math.min(1.40, options.steerSensitivity ?? 1.0));
   let targetYawRate = 0;
   if (absSpeed > 0.35) {
     const speedFactor = fwdSpeed < 0 ? Math.min(1, absSpeed / 5.2) : Math.min(1, absSpeed / 10.5);
@@ -606,14 +621,17 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
 
     let effectiveStability;
     let driftBonus;
+    let baseSteerRate;
     if (car.isPlayer) {
-      // Natural speed-sensitive curve: 92% at 60 km/h -> 74% at 150 km/h -> 38% at 300 km/h (calm & non-jerky!)
-      const gripStability = 1 - Math.min(0.62, Math.pow(speedNorm, 1.25) * 0.62);
-      // Drifting smoothly unlocks steering angle + adds strong apex turn-in bite!
-      const driftUnlock = Math.max(gripStability, 0.80);
-      effectiveStability = gripStability + (driftUnlock - gripStability) * car.driftIntensity * 0.68;
-      driftBonus = 1 + 0.44 * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
+      baseSteerRate = (PHYSICS.playerSteerRate || 1.95) * playerSteerSens;
+      // Calm, progressive curve: 82% at 100 km/h -> 70% at 150 km/h -> 34% at 300 km/h (zero high-speed twitch!)
+      const gripStability = 1 - Math.min(0.66, Math.pow(speedNorm, 1.15) * 0.66);
+      // Drifting gently opens turn-in without snapping or over-rotating!
+      const driftUnlock = Math.max(gripStability, 0.58);
+      effectiveStability = gripStability + (driftUnlock - gripStability) * car.driftIntensity * 0.44;
+      driftBonus = 1 + 0.22 * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
     } else {
+      baseSteerRate = PHYSICS.steerRate;
       effectiveStability = 1 - Math.min(0.42, Math.pow(speedNorm, 1.35) * 0.42);
       driftBonus = 1 + (PHYSICS.driftSteerBonus - 1) * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
     }
@@ -622,12 +640,12 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     const wornSteerPenalty = pitStopsEnabled && car.tireHealth < 25 ? 0.87 : 1.0;
     const dirSign = fwdSpeed >= 0 ? 1 : -1;
     targetYawRate =
-      -steer * PHYSICS.steerRate * (upg ? upg.steerMul : 1.0) * speedFactor * effectiveStability * trailBrakeTurnBonus * wornSteerPenalty * driftBonus * dirSign;
+      -steer * baseSteerRate * (upg ? upg.steerMul : 1.0) * speedFactor * effectiveStability * trailBrakeTurnBonus * wornSteerPenalty * driftBonus * dirSign;
   }
-  // Speed-adaptive silky angular-velocity damping (ultra-smooth at high speed, agile in hairpins & drifts!)
+  // Speed-adaptive silky angular-velocity damping (ultra-calm at high speed, predictable in hairpins!)
   const yawDampRate = !car.isPlayer
     ? 17.5
-    : (14.5 - Math.min(1, absSpeed / PHYSICS.maxSpeed) * 4.2) + car.driftIntensity * 2.8;
+    : (12.0 - Math.min(1, absSpeed / PHYSICS.maxSpeed) * 3.6) + car.driftIntensity * 2.0;
   car.yawRate += (targetYawRate - car.yawRate) * (1 - Math.exp(-yawDampRate * dt));
   car.heading = wrapAngle(car.heading + car.yawRate * dt);
 
@@ -684,7 +702,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   car.slipAmount = slipRatio;
   car.skidding =
     !isOffroad &&
-    (car.driftIntensity > 0.22 || slipRatio > 0.30 || (brake > 0.78 && newFwd > 26 && car.tireHealth < 35));
+    ((car.launchWheelspinTimer || 0) > 0 || car.driftIntensity > 0.22 || slipRatio > 0.30 || (brake > 0.78 && newFwd > 26 && car.tireHealth < 35));
   car.curbRumble = isCurb && absSpeed > 8 ? Math.min(1, absSpeed / 30) : isOffroad && absSpeed > 6 ? 0.55 : 0;
   car.kerbSparks = isCurb && absSpeed > 26;
 

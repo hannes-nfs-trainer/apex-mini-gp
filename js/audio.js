@@ -33,13 +33,38 @@ function smoothstep(edge0, edge1, x) {
 }
 
 export class SoundEngine {
-  constructor(initialEnabled = true) {
-    this.enabled = initialEnabled;
+  constructor(initialSettings = true) {
+    if (typeof initialSettings === 'boolean') {
+      this.enabled = initialSettings;
+      this.masterVol = 0.85;
+      this.musicVol = 1.0;
+      this.engineVol = 1.0;
+      this.tiresVol = 1.0;
+      this.sfxVol = 1.0;
+    } else {
+      const s = initialSettings || {};
+      this.enabled = s.soundEnabled !== false;
+      this.masterVol = Math.max(0, Math.min(1, (s.masterVolume ?? 85) / 100));
+      this.musicVol = Math.max(0, Math.min(1, (s.musicVolume ?? 100) / 100));
+      this.engineVol = Math.max(0, Math.min(1, (s.engineVolume ?? 100) / 100));
+      this.tiresVol = Math.max(0, Math.min(1, (s.tiresVolume ?? 100) / 100));
+      this.sfxVol = Math.max(0, Math.min(1, (s.sfxVolume ?? 100) / 100));
+    }
     this.ctx = null;
     this.masterGain = null;
     this.dryBus = null;
     this.reverbSend = null;
     this.reverbNode = null;
+
+    // Independent Channel Sub-Buses (zero reverb bleed when any channel is set to 0%!)
+    this.musicDryBus = null;
+    this.musicRevBus = null;
+    this.engineBus = null;
+    this.tiresDryBus = null;
+    this.tiresRevBus = null;
+    this.sfxDryBus = null;
+    this.sfxRevBus = null;
+    this._lastPreviewAt = 0;
 
     // Airy, light relaxing background music pad (no heavy constant drone!)
     this.musicPadGain = null;
@@ -133,7 +158,7 @@ export class SoundEngine {
       comp.release.value = 0.18;
 
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.enabled && !this.appHidden ? 0.70 : 0;
+      this.masterGain.gain.value = this.enabled && !this.appHidden ? this._computedMasterGain() : 0;
       this.masterGain.connect(comp);
       comp.connect(this.ctx.destination);
 
@@ -151,6 +176,21 @@ export class SoundEngine {
       this.reverbSend.connect(this.reverbNode);
       this.reverbNode.connect(revReturn);
       revReturn.connect(this.masterGain);
+
+      // Independent Mixer Buses (Music / Engine / Tires / SFX) -> Dry + Reverb Send
+      const makeBus = (val, dest) => {
+        const g = this.ctx.createGain();
+        g.gain.value = val;
+        g.connect(dest);
+        return g;
+      };
+      this.musicDryBus = makeBus(this.musicVol, this.dryBus);
+      this.musicRevBus = makeBus(this.musicVol, this.reverbSend);
+      this.engineBus = makeBus(this.engineVol, this.dryBus);
+      this.tiresDryBus = makeBus(this.tiresVol, this.dryBus);
+      this.tiresRevBus = makeBus(this.tiresVol, this.reverbSend);
+      this.sfxDryBus = makeBus(this.sfxVol, this.dryBus);
+      this.sfxRevBus = makeBus(this.sfxVol, this.reverbSend);
 
       // Silent 1-sample kick wakes Safari / WebKit hardware audio cleanly
       const kick = this.ctx.createBufferSource();
@@ -245,11 +285,11 @@ export class SoundEngine {
 
     hp.connect(this.musicPadFilter);
     this.musicPadFilter.connect(this.musicPadGain);
-    this.musicPadGain.connect(this.reverbSend);
+    this.musicPadGain.connect(this.musicRevBus);
     const subtleDry = this.ctx.createGain();
     subtleDry.gain.value = 0.35;
     this.musicPadGain.connect(subtleDry);
-    subtleDry.connect(this.dryBus);
+    subtleDry.connect(this.musicDryBus);
   }
 
   /**
@@ -293,7 +333,7 @@ export class SoundEngine {
     burbleSrc.connect(this.burbleFilter);
     this.burbleFilter.connect(this.burbleModGain);
     this.burbleModGain.connect(this.burbleGain);
-    this.burbleGain.connect(this.dryBus);
+    this.burbleGain.connect(this.engineBus);
 
     burbleSrc.start();
     this.burblePulseOscA.start();
@@ -314,7 +354,7 @@ export class SoundEngine {
 
     intakeSrc.connect(this.gasIntakeFilter);
     this.gasIntakeFilter.connect(this.gasIntakeGain);
-    this.gasIntakeGain.connect(this.dryBus);
+    this.gasIntakeGain.connect(this.engineBus);
     intakeSrc.start();
 
     // Subtle crisp turbo spool air layer on strong acceleration / DRS / Drift Boost
@@ -332,7 +372,7 @@ export class SoundEngine {
 
     turboSrc.connect(this.gasTurboFilter);
     this.gasTurboFilter.connect(this.gasTurboGain);
-    this.gasTurboGain.connect(this.dryBus);
+    this.gasTurboGain.connect(this.engineBus);
     turboSrc.start();
 
     // --- C) High-speed aero airflow & passing rival whoosh ---
@@ -347,7 +387,7 @@ export class SoundEngine {
     this.airGain.gain.value = 0;
     airSrc.connect(this.airFilter);
     this.airFilter.connect(this.airGain);
-    this.airGain.connect(this.dryBus);
+    this.airGain.connect(this.sfxDryBus);
     airSrc.start();
 
     const rivalSrc = this.ctx.createBufferSource();
@@ -361,7 +401,7 @@ export class SoundEngine {
     this.rivalAirGain.gain.value = 0;
     rivalSrc.connect(this.rivalAirFilter);
     this.rivalAirFilter.connect(this.rivalAirGain);
-    this.rivalAirGain.connect(this.dryBus);
+    this.rivalAirGain.connect(this.sfxDryBus);
     rivalSrc.start();
   }
 
@@ -424,13 +464,13 @@ export class SoundEngine {
     gA.connect(warmCap);
     gB.connect(warmCap);
     warmCap.connect(this.tireChirpGain);
-    this.tireChirpGain.connect(this.dryBus);
+    this.tireChirpGain.connect(this.tiresDryBus);
 
     // Subtle track-space tail
     const revTap = this.ctx.createGain();
     revTap.gain.value = 0.16;
     this.tireChirpGain.connect(revTap);
-    revTap.connect(this.reverbSend);
+    revTap.connect(this.tiresRevBus);
 
     noiseA.start(0);
     noiseB.start(0, 0.73); // Decorrelated start offset so stereo texture sounds wide & natural!
@@ -448,7 +488,7 @@ export class SoundEngine {
     this.tireScrubGain.gain.value = 0;
     scrubSrc.connect(this.tireScrubFilter);
     this.tireScrubFilter.connect(this.tireScrubGain);
-    this.tireScrubGain.connect(this.dryBus);
+    this.tireScrubGain.connect(this.tiresDryBus);
     scrubSrc.start();
 
     // 3) Wet asphalt hydro-spray crossfade in rain
@@ -463,7 +503,7 @@ export class SoundEngine {
     this.wetSprayGain.gain.value = 0;
     spraySrc.connect(this.wetSprayFilter);
     this.wetSprayFilter.connect(this.wetSprayGain);
-    this.wetSprayGain.connect(this.dryBus);
+    this.wetSprayGain.connect(this.tiresDryBus);
     spraySrc.start();
   }
 
@@ -478,7 +518,7 @@ export class SoundEngine {
     this.offroadGain.gain.value = 0;
     offSrc.connect(offFilter);
     offFilter.connect(this.offroadGain);
-    this.offroadGain.connect(this.dryBus);
+    this.offroadGain.connect(this.tiresDryBus);
     offSrc.start();
 
     // Soft kerb rib vibration
@@ -492,7 +532,7 @@ export class SoundEngine {
     this.kerbGain.gain.value = 0;
     this.kerbOsc.connect(kerbFilter);
     kerbFilter.connect(this.kerbGain);
-    this.kerbGain.connect(this.dryBus);
+    this.kerbGain.connect(this.tiresDryBus);
     this.kerbOsc.start();
 
     // Distant grandstand celebration swell
@@ -507,7 +547,7 @@ export class SoundEngine {
     this.crowdGain.gain.value = 0;
     crowdSrc.connect(this.crowdFilter);
     this.crowdFilter.connect(this.crowdGain);
-    this.crowdGain.connect(this.dryBus);
+    this.crowdGain.connect(this.sfxDryBus);
     crowdSrc.start();
 
     // Soft dynamic rain ambience
@@ -522,8 +562,62 @@ export class SoundEngine {
     this.rainGain.gain.value = 0;
     rainSrc.connect(rainFilter);
     rainFilter.connect(this.rainGain);
-    this.rainGain.connect(this.dryBus);
+    this.rainGain.connect(this.sfxDryBus);
     rainSrc.start();
+  }
+
+  _computedMasterGain() {
+    // 85% default maps cleanly to 0.70 (exact established studio headroom), 100% -> 0.82
+    return Math.max(0, Math.min(1, this.masterVol)) * 0.82;
+  }
+
+  applySoundSettings(settings = {}) {
+    if (typeof settings.soundEnabled === 'boolean') {
+      this.enabled = settings.soundEnabled;
+    }
+    if (Number.isFinite(settings.masterVolume)) {
+      this.masterVol = Math.max(0, Math.min(1, settings.masterVolume / 100));
+    }
+    if (Number.isFinite(settings.musicVolume)) {
+      this.musicVol = Math.max(0, Math.min(1, settings.musicVolume / 100));
+    }
+    if (Number.isFinite(settings.engineVolume)) {
+      this.engineVol = Math.max(0, Math.min(1, settings.engineVolume / 100));
+    }
+    if (Number.isFinite(settings.tiresVolume)) {
+      this.tiresVol = Math.max(0, Math.min(1, settings.tiresVolume / 100));
+    }
+    if (Number.isFinite(settings.sfxVolume)) {
+      this.sfxVol = Math.max(0, Math.min(1, settings.sfxVolume / 100));
+    }
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.setTargetAtTime(this.enabled && !this.appHidden ? this._computedMasterGain() : 0, now, 0.04);
+    if (this.musicDryBus) this.musicDryBus.gain.setTargetAtTime(this.musicVol, now, 0.04);
+    if (this.musicRevBus) this.musicRevBus.gain.setTargetAtTime(this.musicVol, now, 0.04);
+    if (this.engineBus) this.engineBus.gain.setTargetAtTime(this.engineVol, now, 0.04);
+    if (this.tiresDryBus) this.tiresDryBus.gain.setTargetAtTime(this.tiresVol, now, 0.04);
+    if (this.tiresRevBus) this.tiresRevBus.gain.setTargetAtTime(this.tiresVol, now, 0.04);
+    if (this.sfxDryBus) this.sfxDryBus.gain.setTargetAtTime(this.sfxVol, now, 0.04);
+    if (this.sfxRevBus) this.sfxRevBus.gain.setTargetAtTime(this.sfxVol, now, 0.04);
+  }
+
+  playChannelPreview(channel) {
+    if (!this.enabled) return;
+    this.unlock();
+    if (!this.unlocked || !this.ctx) return;
+    const nowMs = performance.now();
+    if (nowMs - this._lastPreviewAt < 260) return;
+    this._lastPreviewAt = nowMs;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+
+    if (channel === 'engine') {
+      this.playLaunchRevBlip(0.68, false, false);
+    } else if (channel === 'tires') {
+      this.playLaunchWheelspin(0.55);
+    } else if (channel === 'sfx' || channel === 'master') {
+      this.playRadioBeep();
+    }
   }
 
   resumeIfNeeded() {
@@ -540,7 +634,7 @@ export class SoundEngine {
       this.masterGain.gain.setTargetAtTime(0, now, 0.08);
     } else {
       if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
-      this.masterGain.gain.setTargetAtTime(this.enabled ? 0.70 : 0, now, 0.14);
+      this.masterGain.gain.setTargetAtTime(this.enabled ? this._computedMasterGain() : 0, now, 0.14);
     }
   }
 
@@ -551,7 +645,7 @@ export class SoundEngine {
       if (enabled && this.ctx.state !== 'running') {
         this.ctx.resume().catch(() => {});
       }
-      this.masterGain.gain.setTargetAtTime(enabled && !this.appHidden ? 0.70 : 0, this.ctx.currentTime, 0.06);
+      this.masterGain.gain.setTargetAtTime(enabled && !this.appHidden ? this._computedMasterGain() : 0, this.ctx.currentTime, 0.06);
       if (enabled && withFeedback) {
         this.playRadioBeep();
       }
@@ -634,7 +728,7 @@ export class SoundEngine {
     }
   }
 
-  _triggerRelaxedPianoNote(now, freq, vol) {
+  _triggerRelaxedPianoNote(now, freq, vol, bus = 'music') {
     const osc1 = this.ctx.createOscillator();
     osc1.type = 'sine';
     osc1.frequency.setValueAtTime(freq, now);
@@ -653,11 +747,13 @@ export class SoundEngine {
     g2.gain.linearRampToValueAtTime(vol * 0.14, now + 0.018);
     g2.gain.exponentialRampToValueAtTime(0.0004, now + 0.60);
 
+    const dryTarget = bus === 'sfx' ? this.sfxDryBus : this.musicDryBus;
+    const revTarget = bus === 'sfx' ? this.sfxRevBus : this.musicRevBus;
     osc1.connect(g1);
     osc2.connect(g2);
-    g1.connect(this.dryBus);
-    g1.connect(this.reverbSend);
-    g2.connect(this.reverbSend);
+    g1.connect(dryTarget);
+    g1.connect(revTarget);
+    g2.connect(revTarget);
 
     osc1.start(now);
     osc2.start(now);
@@ -678,23 +774,122 @@ export class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.0005, now + 1.8);
     osc.connect(flt);
     flt.connect(g);
-    g.connect(this.reverbSend);
+    g.connect(this.musicRevBus);
     osc.start(now);
     osc.stop(now + 1.85);
   }
 
   /**
-   * Subtle idle burble on the starting grid (zero loud drone!)
+   * Subtle idle + live Launch-Control RPM burble on the starting grid (reacts to Gas tapping!)
    */
-  updateCountdownGrid(litLights) {
+  updateCountdownGrid(litLights, rpm = 0.08, isOverRev = false) {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     this.countdownActive = true;
     const now = this.ctx.currentTime;
-    this.burblePulseOscA.frequency.setTargetAtTime(14 + litLights * 1.4, now, 0.08);
-    this.burblePulseOscB.frequency.setTargetAtTime(22 + litLights * 2.1, now, 0.08);
-    this.burbleFilter.frequency.setTargetAtTime(105 + litLights * 10, now, 0.08);
-    this.burbleGain.gain.setTargetAtTime(0.055 + litLights * 0.008, now, 0.08);
+    const r = Math.max(0, Math.min(1, rpm));
+    this.burblePulseOscA.frequency.setTargetAtTime(14 + litLights * 1.1 + r * 22, now, 0.05);
+    this.burblePulseOscB.frequency.setTargetAtTime(22 + litLights * 1.6 + r * 33, now, 0.05);
+    this.burbleFilter.frequency.setTargetAtTime(105 + litLights * 8 + r * 140, now, 0.05);
+    this.burbleGain.gain.setTargetAtTime(0.055 + r * 0.065, now, 0.06);
+
+    // Subtle gas-intake breath while revving on the grid
+    this.gasIntakeFilter.frequency.setTargetAtTime(210 + r * 340, now, 0.05);
+    const overRevPulse = isOverRev ? (0.55 + 0.45 * Math.sin(now * 58)) : 1.0;
+    this.gasIntakeGain.gain.setTargetAtTime(Math.max(0, r - 0.14) * 0.095 * overRevPulse, now, 0.05);
+  }
+
+  /**
+   * Tactile F1 Gas-Tap Engine Rev Blip during Launch Control countdown!
+   */
+  playLaunchRevBlip(rpm = 0.5, isOverRev = false, withSweetCue = true) {
+    if (!this.unlocked || !this.ctx || !this.enabled || !this.pinkNoiseBuffer) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    const now = this.ctx.currentTime;
+    const r = Math.max(0.05, Math.min(1, rpm));
+
+    // Crisp filtered intake rev surge on engine bus
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.pinkNoiseBuffer;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    const startHz = 180 + r * 180;
+    const peakHz = isOverRev ? 680 : 320 + r * 290;
+    flt.frequency.setValueAtTime(startHz, now);
+    flt.frequency.exponentialRampToValueAtTime(peakHz, now + 0.075);
+    flt.frequency.exponentialRampToValueAtTime(startHz * 0.85, now + 0.24);
+    flt.Q.value = 2.4;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(isOverRev ? 0.16 : 0.13, now + 0.024);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.engineBus);
+    src.start(now);
+    src.stop(now + 0.28);
+
+    // Subtle soft confirmation ping when tapping cleanly inside the green zone (or buzz if redline!)
+    if (withSweetCue) {
+      const osc = this.ctx.createOscillator();
+      const og = this.ctx.createGain();
+      if (isOverRev) {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(210, now);
+        osc.frequency.setValueAtTime(175, now + 0.05);
+        og.gain.setValueAtTime(0.001, now);
+        og.gain.linearRampToValueAtTime(0.065, now + 0.01);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      } else if (r >= 0.56 && r <= 0.85) {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(587.33 + r * 140, now);
+        og.gain.setValueAtTime(0.001, now);
+        og.gain.linearRampToValueAtTime(0.052, now + 0.01);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      } else {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(293.66 + r * 240, now);
+        og.gain.setValueAtTime(0.001, now);
+        og.gain.linearRampToValueAtTime(0.028, now + 0.01);
+        og.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      }
+      osc.connect(og);
+      og.connect(this.sfxDryBus);
+      osc.start(now);
+      osc.stop(now + 0.15);
+    }
+  }
+
+  /**
+   * Short realistic rubber wheelspin chirp on redline over-rev launch (and tires slider preview)
+   */
+  playLaunchWheelspin(strength = 0.85) {
+    if (!this.unlocked || !this.ctx || !this.enabled || !this.whiteNoiseBuffer) return;
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+    const now = this.ctx.currentTime;
+    const s = Math.max(0.2, Math.min(1, strength));
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.whiteNoiseBuffer;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.setValueAtTime(1250, now);
+    flt.frequency.exponentialRampToValueAtTime(1520, now + 0.20);
+    flt.frequency.exponentialRampToValueAtTime(1080, now + 0.42);
+    flt.Q.value = 6.5;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16 * s, now + 0.045);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.tiresDryBus);
+    g.connect(this.tiresRevBus);
+    src.start(now);
+    src.stop(now + 0.46);
   }
 
   /**
@@ -897,7 +1092,7 @@ export class SoundEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
     src.connect(flt);
     flt.connect(g);
-    g.connect(this.dryBus);
+    g.connect(this.engineBus);
     src.start(now);
     src.stop(now + 0.085);
   }
@@ -923,7 +1118,7 @@ export class SoundEngine {
       g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.075);
       src.connect(flt);
       flt.connect(g);
-      g.connect(this.dryBus);
+      g.connect(this.engineBus);
       src.start(t0);
       src.stop(t0 + 0.085);
     });
@@ -976,8 +1171,8 @@ export class SoundEngine {
       g.gain.linearRampToValueAtTime(0.10, t0 + 0.012);
       g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.11);
       osc.connect(g);
-      g.connect(this.dryBus);
-      g.connect(this.reverbSend);
+      g.connect(this.sfxDryBus);
+      g.connect(this.sfxRevBus);
       osc.start(t0);
       osc.stop(t0 + 0.12);
     });
@@ -1001,8 +1196,8 @@ export class SoundEngine {
       g.gain.linearRampToValueAtTime(0.15, now + 0.012);
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
       osc.connect(g);
-      g.connect(this.dryBus);
-      g.connect(this.reverbSend);
+      g.connect(this.sfxDryBus);
+      g.connect(this.sfxRevBus);
       osc.start(now);
       osc.stop(now + 0.22);
       return;
@@ -1018,8 +1213,8 @@ export class SoundEngine {
       g.gain.linearRampToValueAtTime(idx < 2 ? 0.11 : 0.075, now + 0.03);
       g.gain.exponentialRampToValueAtTime(0.0008, now + 0.85);
       osc.connect(g);
-      g.connect(this.dryBus);
-      g.connect(this.reverbSend);
+      g.connect(this.sfxDryBus);
+      g.connect(this.sfxRevBus);
       osc.start(now);
       osc.stop(now + 0.90);
     });
@@ -1039,7 +1234,7 @@ export class SoundEngine {
     og.gain.setValueAtTime(0.26 * s, now);
     og.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     osc.connect(og);
-    og.connect(this.dryBus);
+    og.connect(this.sfxDryBus);
     osc.start(now);
     osc.stop(now + 0.20);
 
@@ -1054,7 +1249,7 @@ export class SoundEngine {
       ng.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
       src.connect(flt);
       flt.connect(ng);
-      ng.connect(this.dryBus);
+      ng.connect(this.sfxDryBus);
       src.start(now);
       src.stop(now + 0.14);
     }
@@ -1087,7 +1282,7 @@ export class SoundEngine {
 
       osc.connect(flt);
       flt.connect(g);
-      g.connect(this.dryBus);
+      g.connect(this.sfxDryBus);
       osc.start(t0);
       osc.stop(t0 + burstLen + 0.02);
     }
@@ -1102,7 +1297,7 @@ export class SoundEngine {
     dg.gain.setValueAtTime(0.24, tDrop);
     dg.gain.exponentialRampToValueAtTime(0.001, tDrop + 0.14);
     drop.connect(dg);
-    dg.connect(this.dryBus);
+    dg.connect(this.sfxDryBus);
     drop.start(tDrop);
     drop.stop(tDrop + 0.15);
   }
@@ -1120,8 +1315,8 @@ export class SoundEngine {
       g.gain.linearRampToValueAtTime(0.14, t0 + 0.015);
       g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
       osc.connect(g);
-      g.connect(this.dryBus);
-      g.connect(this.reverbSend);
+      g.connect(this.sfxDryBus);
+      g.connect(this.sfxRevBus);
       osc.start(t0);
       osc.stop(t0 + 0.24);
     });
@@ -1153,20 +1348,20 @@ export class SoundEngine {
       ng.gain.exponentialRampToValueAtTime(0.001, now + (isUltra ? 0.50 : 0.38));
       src.connect(flt);
       flt.connect(ng);
-      ng.connect(this.dryBus);
-      ng.connect(this.reverbSend);
+      ng.connect(this.sfxDryBus);
+      ng.connect(this.sfxRevBus);
       src.start(now);
       src.stop(now + 0.54);
     }
 
-    // Soft airy piano accent matching the relaxing ambient score
+    // Soft airy piano accent matching the relaxing ambient score (routed on SFX bus!)
     const notes = isUltra
       ? [c.mid * 2, c.top * 2, c.mid * 4]
       : isSuper || isLaunch
       ? [c.mid * 2, c.top * 2]
       : [c.top * 2];
     notes.forEach((f, idx) => {
-      this._triggerRelaxedPianoNote(now + idx * 0.045, f, (isUltra ? 0.050 : 0.038) / (idx * 0.45 + 1));
+      this._triggerRelaxedPianoNote(now + idx * 0.045, f, (isUltra ? 0.050 : 0.038) / (idx * 0.45 + 1), 'sfx');
     });
   }
 
@@ -1183,8 +1378,8 @@ export class SoundEngine {
       g.gain.linearRampToValueAtTime(0.11, t0 + 0.02);
       g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18);
       osc.connect(g);
-      g.connect(this.dryBus);
-      g.connect(this.reverbSend);
+      g.connect(this.sfxDryBus);
+      g.connect(this.sfxRevBus);
       osc.start(t0);
       osc.stop(t0 + 0.20);
     });
@@ -1194,7 +1389,7 @@ export class SoundEngine {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
     [293.66, 440.0, 587.33, 739.99].forEach((freq, idx) => {
-      this._triggerRelaxedPianoNote(now + idx * 0.055, freq, 0.085);
+      this._triggerRelaxedPianoNote(now + idx * 0.055, freq, 0.085, 'sfx');
     });
   }
 
@@ -1206,7 +1401,7 @@ export class SoundEngine {
       ? [293.66, 440.0, 587.33, 739.99]
       : [440.0, 587.33];
     notes.forEach((freq, idx) => {
-      this._triggerRelaxedPianoNote(now + idx * 0.075, freq, isFinal ? 0.10 : 0.08);
+      this._triggerRelaxedPianoNote(now + idx * 0.075, freq, isFinal ? 0.10 : 0.08, 'sfx');
     });
   }
 }

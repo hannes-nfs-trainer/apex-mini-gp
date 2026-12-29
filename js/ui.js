@@ -42,6 +42,8 @@ export class UIController {
       boostPointerId: null
     };
     this.autoGas = false;
+    this.countdownLaunchMode = false;
+    this._ignoreGasPointerId = null;
     this.pitStopsEnabled = true;
     this.totalLaps = 10;
     this.lastPlayerSpeed = 0;
@@ -92,6 +94,50 @@ export class UIController {
       pillAutogas: document.getElementById('pill-autogas'),
       toggleSound: document.getElementById('toggle-sound'),
       pillSound: document.getElementById('pill-sound'),
+      btnSoundReset: document.getElementById('btn-sound-reset'),
+      menuMixerSliders: document.getElementById('menu-mixer-sliders'),
+      sliderSteerSens: document.getElementById('slider-steer-sens'),
+      valSteerSens: document.getElementById('val-steer-sens'),
+      soundSliders: {
+        masterVolume: {
+          menu: document.getElementById('slider-vol-master'),
+          menuVal: document.getElementById('val-vol-master'),
+          pause: document.getElementById('pause-vol-master'),
+          pauseVal: document.getElementById('val-pause-master'),
+          preview: 'master'
+        },
+        musicVolume: {
+          menu: document.getElementById('slider-vol-music'),
+          menuVal: document.getElementById('val-vol-music'),
+          pause: document.getElementById('pause-vol-music'),
+          pauseVal: document.getElementById('val-pause-music'),
+          preview: null
+        },
+        engineVolume: {
+          menu: document.getElementById('slider-vol-engine'),
+          menuVal: document.getElementById('val-vol-engine'),
+          pause: document.getElementById('pause-vol-engine'),
+          pauseVal: document.getElementById('val-pause-engine'),
+          preview: 'engine'
+        },
+        tiresVolume: {
+          menu: document.getElementById('slider-vol-tires'),
+          menuVal: document.getElementById('val-vol-tires'),
+          pause: document.getElementById('pause-vol-tires'),
+          pauseVal: document.getElementById('val-pause-tires'),
+          preview: 'tires'
+        },
+        sfxVolume: {
+          menu: document.getElementById('slider-vol-sfx'),
+          menuVal: document.getElementById('val-vol-sfx'),
+          pause: document.getElementById('pause-vol-sfx'),
+          pauseVal: document.getElementById('val-pause-sfx'),
+          preview: 'sfx'
+        }
+      },
+      btnPauseSoundToggle: document.getElementById('btn-pause-sound-toggle'),
+      pillPauseSound: document.getElementById('pill-pause-sound'),
+      pauseMixerSliders: document.getElementById('pause-mixer-sliders'),
 
       hud: document.getElementById('hud'),
       hudPos: document.getElementById('hud-pos'),
@@ -124,7 +170,15 @@ export class UIController {
       startLights: document.getElementById('start-lights'),
       lightDots: Array.from(document.querySelectorAll('#start-lights .light-dot')),
       launchBarWrap: document.getElementById('launch-bar-wrap'),
+      launchLabel: document.getElementById('launch-label'),
+      launchFill: document.getElementById('launch-fill'),
       launchNeedle: document.getElementById('launch-needle'),
+      launchSub: document.getElementById('launch-sub'),
+      launchPips: [
+        document.getElementById('launch-pip-0'),
+        document.getElementById('launch-pip-1'),
+        document.getElementById('launch-pip-2')
+      ],
       raceBanner: document.getElementById('race-banner'),
 
       pitRingOverlay: document.getElementById('pit-ring-overlay'),
@@ -385,6 +439,48 @@ export class UIController {
       this.cb.onToggleSetting('soundEnabled');
     });
 
+    if (this.els.btnPauseSoundToggle) {
+      this.els.btnPauseSoundToggle.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        this.cb.onToggleSetting('soundEnabled');
+      });
+    }
+
+    if (this.els.btnSoundReset) {
+      this.els.btnSoundReset.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onResetSoundSettings) this.cb.onResetSoundSettings();
+      });
+    }
+
+    // Steering Sensitivity slider (60%..130%, default 100% on calm base curve)
+    if (this.els.sliderSteerSens) {
+      this.els.sliderSteerSens.addEventListener('input', (e) => {
+        const val = Math.max(60, Math.min(130, parseInt(e.target.value, 10) || 100));
+        this.cb.onSetSetting('steerSensitivity', val);
+      });
+    }
+
+    // Granular Sound Mixer Sliders (both Options Menu & Pause Overlay stay live-synced!)
+    Object.entries(this.els.soundSliders).forEach(([settingKey, refs]) => {
+      const bindSlider = (el) => {
+        if (!el) return;
+        el.addEventListener('input', (e) => {
+          this.cb.onUnlockAudio();
+          const val = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+          this.cb.onSetSetting(settingKey, val, null);
+        });
+        // Play subtle channel test preview on release (change) so dragging feels crisp & quiet
+        el.addEventListener('change', (e) => {
+          this.cb.onUnlockAudio();
+          const val = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+          this.cb.onSetSetting(settingKey, val, val > 0 ? refs.preview : null);
+        });
+      };
+      bindSlider(refs.menu);
+      bindSlider(refs.pause);
+    });
+
     this.els.btnHudMute.addEventListener('click', () => {
       this.cb.onUnlockAudio();
       this.cb.onToggleSetting('soundEnabled');
@@ -486,12 +582,12 @@ export class UIController {
       const center = rect.left + rect.width * 0.5;
       const halfTravel = Math.max(38, rect.width * 0.46);
       const raw = Math.max(-1, Math.min(1, (clientX - center) / halfTravel));
-      const dead = 0.075;
+      const dead = 0.085;
       let val = 0;
       if (Math.abs(raw) > dead) {
         const norm = (Math.abs(raw) - dead) / (1 - dead);
-        // Silky cubic-blend curve: ultra-calm precision near center, full lock cleanly at rail edges!
-        val = Math.sign(raw) * (0.36 * norm + 0.64 * norm * norm * norm);
+        // Ultra-calm progressive curve: surgical fine control across center 60%, full lock cleanly at rail edges!
+        val = Math.sign(raw) * (0.24 * norm + 0.76 * norm * norm * norm);
       }
       this.touchState.steerValue = val;
       if (Math.abs(val) < 0.20) {
@@ -573,6 +669,9 @@ export class UIController {
       }, { passive: false });
 
       const rel = (e) => {
+        if (e.pointerId === this._ignoreGasPointerId) {
+          this._ignoreGasPointerId = null;
+        }
         if (e.pointerId !== this.touchState[key]) return;
         this.touchState[key] = null;
         this._syncInputState();
@@ -634,6 +733,7 @@ export class UIController {
   }
 
   clearInputs() {
+    this._ignoreGasPointerId = null;
     this.keyState = { left: false, right: false, gas: false, brake: false, drift: false, boost: false };
     this.touchState = {
       steerPointerId: null,
@@ -649,11 +749,30 @@ export class UIController {
     this._syncInputState();
   }
 
+  setCountdownLaunchMode(active) {
+    const wasActive = this.countdownLaunchMode;
+    this.countdownLaunchMode = !!active;
+    // In Auto-Gas mode, if finger is still on the outer pedal right as GO! fires from the final launch tap,
+    // ignore that touch until lifted so it NEVER accidentally engages Reverse off the starting line!
+    if (wasActive && !this.countdownLaunchMode && this.autoGas && this.touchState.gasPointerId !== null) {
+      this._ignoreGasPointerId = this.touchState.gasPointerId;
+      this.touchState.gasPointerId = null;
+    }
+    if (this.els.touchGasBtn) {
+      this.els.touchGasBtn.classList.toggle('launch-tap-mode', this.countdownLaunchMode);
+    }
+    this._syncInputState();
+  }
+
+  isLaunchGasPressed() {
+    return Boolean(this.keyState.gas || this.touchState.gasPointerId !== null);
+  }
+
   _syncInputState() {
     const touchBrakeDown = this.touchState.brakePointerId !== null;
-    const touchOuterDown = this.touchState.gasPointerId !== null; // Gas when manual; Instant Reverse (∨) when Auto-Gas!
-    const touchReverseDown = this.autoGas && touchOuterDown;
-    const touchGasDown = !this.autoGas && touchOuterDown;
+    const touchOuterDown = this.touchState.gasPointerId !== null; // Gas when manual (or during Launch countdown); Reverse (∨) when Auto-Gas!
+    const touchReverseDown = this.autoGas && !this.countdownLaunchMode && touchOuterDown;
+    const touchGasDown = (!this.autoGas || this.countdownLaunchMode) && touchOuterDown;
     const isMovingFast = Math.abs(this.lastPlayerSpeed || 0) > 10;
 
     // Only allow slide-up / dual-pedal drift when moving fast — when slow/stuck, Brake ALWAYS brakes & reverses cleanly!
@@ -859,9 +978,50 @@ export class UIController {
       this.els.touchGasBtn.classList.toggle('auto-active', settings.autoGas);
     }
 
-    this.els.toggleSound.classList.toggle('active', settings.soundEnabled);
-    this.els.pillSound.textContent = settings.soundEnabled ? 'AN' : 'AUS';
-    this.els.btnHudMute.textContent = settings.soundEnabled ? '🔊' : '🔇';
+    const soundOn = settings.soundEnabled !== false;
+    this.els.toggleSound.classList.toggle('active', soundOn);
+    this.els.pillSound.textContent = soundOn ? 'AN' : 'AUS';
+    if (this.els.btnPauseSoundToggle) {
+      this.els.btnPauseSoundToggle.classList.toggle('active', soundOn);
+    }
+    if (this.els.pillPauseSound) {
+      this.els.pillPauseSound.textContent = soundOn ? 'AN' : 'AUS';
+    }
+    if (this.els.menuMixerSliders) {
+      this.els.menuMixerSliders.classList.toggle('muted', !soundOn);
+    }
+    if (this.els.pauseMixerSliders) {
+      this.els.pauseMixerSliders.classList.toggle('muted', !soundOn);
+    }
+    this.els.btnHudMute.textContent = soundOn ? '🔊' : '🔇';
+
+    // Sync Sound Mixer Sliders (Options + Pause)
+    const volDefaults = {
+      masterVolume: 85,
+      musicVolume: 100,
+      engineVolume: 100,
+      tiresVolume: 100,
+      sfxVolume: 100
+    };
+    Object.entries(this.els.soundSliders).forEach(([key, refs]) => {
+      const val = Number.isFinite(settings[key]) ? Math.max(0, Math.min(100, Math.round(settings[key]))) : volDefaults[key];
+      if (refs.menu && document.activeElement !== refs.menu) refs.menu.value = String(val);
+      if (refs.menuVal) refs.menuVal.textContent = `${val}%`;
+      if (refs.pause && document.activeElement !== refs.pause) refs.pause.value = String(val);
+      if (refs.pauseVal) refs.pauseVal.textContent = `${val}%`;
+    });
+
+    // Sync Steering Sensitivity Slider
+    const steerSens = Number.isFinite(settings.steerSensitivity)
+      ? Math.max(60, Math.min(130, Math.round(settings.steerSensitivity)))
+      : 100;
+    if (this.els.sliderSteerSens && document.activeElement !== this.els.sliderSteerSens) {
+      this.els.sliderSteerSens.value = String(steerSens);
+    }
+    if (this.els.valSteerSens) {
+      const tag = steerSens <= 80 ? 'Sehr sanft' : steerSens < 95 ? 'Sanft' : steerSens <= 105 ? 'Ausgewogen' : 'Direkt';
+      this.els.valSteerSens.textContent = `${steerSens}% · ${tag}`;
+    }
 
     this.els.gaugeTiresWrap.classList.toggle('hidden', !settings.pitStopsEnabled);
     this.els.gaugeFuelWrap.classList.toggle('hidden', !settings.pitStopsEnabled);
@@ -1064,20 +1224,77 @@ export class UIController {
     }
   }
 
-  updateLaunchBar(visible, pos = 0, lockedStatus = null) {
+  updateLaunchBar(visible, launchState = null) {
     if (!this.els.launchBarWrap) return;
     this.els.launchBarWrap.classList.toggle('hidden', !visible);
-    if (!visible) return;
-    const pct = Math.max(2, Math.min(98, pos * 100));
-    if (this.els.launchNeedle) this.els.launchNeedle.style.left = `${pct}%`;
-    const lbl = this.els.launchBarWrap.querySelector('.launch-label');
-    if (lbl) {
-      if (lockedStatus === 'perfect') {
-        lbl.textContent = '🚀 PERFEKTER START BEREIT!';
-        lbl.style.color = '#22e564';
+    if (!visible || !launchState) return;
+
+    const rpm = Math.max(0, Math.min(1, launchState.rpm ?? 0));
+    const pct = Math.max(2, Math.min(98, rpm * 100));
+    const inGreen = rpm >= 0.56 && rpm <= 0.85 && !launchState.overRevHold;
+    const isRed = rpm > 0.85 || !!launchState.overRevHold;
+    const goodTaps = launchState.goodTaps || 0;
+    const isReady = inGreen && goodTaps >= 3;
+
+    if (this.els.launchNeedle) {
+      this.els.launchNeedle.style.left = `${pct}%`;
+    }
+    if (this.els.launchFill) {
+      this.els.launchFill.style.width = `${pct}%`;
+      this.els.launchFill.classList.toggle('in-green', inGreen);
+      this.els.launchFill.classList.toggle('in-red', isRed);
+    }
+
+    this.els.launchBarWrap.classList.toggle('state-green', inGreen);
+    this.els.launchBarWrap.classList.toggle('state-ready', isReady);
+    this.els.launchBarWrap.classList.toggle('state-red', isRed);
+    this.els.launchBarWrap.classList.toggle('tap-pulse', (launchState.pulse || 0) > 0.35);
+
+    if (this.els.launchPips) {
+      this.els.launchPips.forEach((pip, idx) => {
+        if (!pip) return;
+        pip.classList.toggle('lit', goodTaps > idx && !isRed);
+        pip.classList.toggle('warn', isRed);
+      });
+    }
+
+    if (this.els.launchLabel) {
+      if (launchState.overRevHold) {
+        this.els.launchLabel.textContent = '⚠ NICHT HALTEN · IM TAKT TIPPEN!';
+        this.els.launchLabel.style.color = '#fb7185';
+      } else if (isRed) {
+        this.els.launchLabel.textContent = '⚠ ÜBERDREHT! KURZ WARTEN!';
+        this.els.launchLabel.style.color = '#fb7185';
+      } else if (isReady) {
+        this.els.launchLabel.textContent = '🚀 PERFEKTER TAKT · HALTEN!';
+        this.els.launchLabel.style.color = '#4ade80';
+      } else if (inGreen) {
+        this.els.launchLabel.textContent = '✓ GRÜNER BEREICH · WEITER TIPPEN!';
+        this.els.launchLabel.style.color = '#86efac';
       } else {
-        lbl.textContent = '🚀 LAUNCH CONTROL · GAS IM GRÜNEN!';
-        lbl.style.color = '#e2e8f0';
+        this.els.launchLabel.textContent = '🚀 GAS IM TAKT ANTIPPEN!';
+        this.els.launchLabel.style.color = '#f1f5f9';
+      }
+    }
+
+    if (this.els.launchSub) {
+      if (launchState.lastCue === 'hold') {
+        this.els.launchSub.textContent = 'Gas kurz loslassen & rhythmisch tippen!';
+        this.els.launchSub.style.color = '#fca5a5';
+      } else if (launchState.lastCue === 'fast') {
+        this.els.launchSub.textContent = 'Etwas langsamer tippen (~0,5s Abstand)';
+        this.els.launchSub.style.color = '#fdba74';
+      } else if (launchState.lastCue === 'slow') {
+        this.els.launchSub.textContent = 'Etwas zügiger im Takt tippen!';
+        this.els.launchSub.style.color = '#fde047';
+      } else if (launchState.lastCue === 'good' && inGreen) {
+        this.els.launchSub.textContent = isReady
+          ? 'Optimaler Rhythmus! Bis Grün im Takt bleiben'
+          : `Guter Abstand! (${Math.min(3, goodTaps)}/3 Takt-Treffer)`;
+        this.els.launchSub.style.color = '#86efac';
+      } else {
+        this.els.launchSub.textContent = 'Alle ~0,5s antippen · Im Grünen halten!';
+        this.els.launchSub.style.color = '#94a3b8';
       }
     }
   }

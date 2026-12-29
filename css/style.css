@@ -2341,57 +2341,343 @@ html, body {
   color: #a5f3fc;
 }
 
-/* Launch Control Timing Bar beneath Start Lights */
+/* Launch Control Rhythm Gas-Tap Bar beneath Start Lights */
 .launch-bar-wrap {
-  background: rgba(9, 14, 24, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 10px;
-  padding: 5px 12px 7px;
+  background: rgba(9, 14, 24, 0.90);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  border-radius: 12px;
+  padding: 6px 12px 7px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  min-width: 210px;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  gap: 5px;
+  min-width: 244px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, transform 0.08s ease;
+}
+
+.launch-bar-wrap.tap-pulse {
+  transform: scale(1.025);
+}
+
+.launch-bar-wrap.state-green {
+  border-color: rgba(74, 222, 128, 0.65);
+  box-shadow: 0 8px 24px rgba(34, 197, 94, 0.24);
+}
+
+.launch-bar-wrap.state-ready {
+  border-color: rgba(34, 229, 100, 0.92);
+  box-shadow: 0 0 22px rgba(34, 229, 100, 0.42);
+}
+
+.launch-bar-wrap.state-red {
+  border-color: rgba(248, 113, 113, 0.88);
+  box-shadow: 0 0 20px rgba(239, 68, 68, 0.42);
+}
+
+.launch-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .launch-label {
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 900;
-  letter-spacing: 0.9px;
-  color: #e2e8f0;
+  letter-spacing: 0.7px;
+  color: #f1f5f9;
+  white-space: nowrap;
+}
+
+.launch-pips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.launch-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  transition: background 0.12s ease, box-shadow 0.12s ease, transform 0.12s ease;
+}
+
+.launch-pip.lit {
+  background: #22e564;
+  border-color: #bbf7d0;
+  box-shadow: 0 0 8px rgba(34, 229, 100, 0.9);
+  transform: scale(1.12);
+}
+
+.launch-pip.warn {
+  background: #ef4444;
+  border-color: #fecaca;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.85);
 }
 
 .launch-track {
   position: relative;
-  width: 196px;
-  height: 12px;
+  width: 100%;
+  min-width: 226px;
+  height: 14px;
   border-radius: 999px;
-  background: linear-gradient(90deg, rgba(239, 68, 68, 0.45), rgba(245, 158, 11, 0.5) 45%, rgba(239, 68, 68, 0.45));
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   overflow: hidden;
+}
+
+.launch-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 8%;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.65), rgba(250, 204, 21, 0.78));
+  border-radius: 999px 0 0 999px;
+  z-index: 1;
+}
+
+.launch-fill.in-green {
+  background: linear-gradient(90deg, rgba(34, 197, 94, 0.62), rgba(74, 222, 128, 0.92));
+}
+
+.launch-fill.in-red {
+  background: linear-gradient(90deg, rgba(249, 115, 22, 0.72), rgba(239, 68, 68, 0.95));
 }
 
 .launch-zone {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 62%;
-  width: 22%;
-  background: rgba(34, 229, 100, 0.78);
-  box-shadow: 0 0 10px rgba(34, 229, 100, 0.8);
+  left: 56%;
+  width: 29%;
+  background: rgba(34, 229, 100, 0.34);
+  border-left: 1.5px solid rgba(134, 239, 172, 0.95);
+  border-right: 1.5px solid rgba(134, 239, 172, 0.95);
+  box-shadow: inset 0 0 10px rgba(34, 229, 100, 0.45);
+  z-index: 2;
+}
+
+.launch-red-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 85%;
+  width: 15%;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(239, 68, 68, 0.58),
+    rgba(239, 68, 68, 0.58) 4px,
+    rgba(127, 29, 29, 0.58) 4px,
+    rgba(127, 29, 29, 0.58) 8px
+  );
+  z-index: 2;
 }
 
 .launch-needle {
   position: absolute;
   top: -1px;
   bottom: -1px;
-  left: 0%;
-  width: 6px;
+  left: 8%;
+  width: 5px;
   border-radius: 3px;
   background: #ffffff;
-  box-shadow: 0 0 8px #ffffff;
+  box-shadow: 0 0 9px #ffffff;
   transform: translateX(-50%);
+  z-index: 3;
+}
+
+.launch-sub {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+/* During race countdown, Gas circle pulses invitingly to tap (even when Auto-Gas is enabled!) */
+.gas-circle.launch-tap-mode {
+  border-color: rgba(74, 222, 128, 0.78);
+  color: #bbf7d0;
+  box-shadow: 0 0 16px rgba(34, 197, 94, 0.34);
+}
+
+.gas-circle.auto-active.launch-tap-mode .pedal-svg {
+  transform: rotate(0deg);
+}
+
+/* ==================== SOUND MIXER & STEERING SENSITIVITY CONTROLS ==================== */
+.steer-sens-card,
+.sound-mixer-card {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 12px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sound-mixer-head,
+.mixer-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sound-mixer-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sound-reset-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #94a3b8;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.sound-reset-btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #f8fafc;
+}
+
+.sound-master-toggle {
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.sound-master-toggle.active .toggle-pill {
+  background: var(--green);
+  color: #052e16;
+}
+
+.mixer-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  transition: opacity 0.16s ease;
+}
+
+.mixer-sliders.muted {
+  opacity: 0.42;
+}
+
+.mixer-row {
+  display: grid;
+  grid-template-columns: 108px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #dbe4f3;
+}
+
+.mixer-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mixer-range {
+  width: 100%;
+  accent-color: #22c55e;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+  touch-action: pan-x;
+}
+
+.steer-sens-card .mixer-range {
+  accent-color: #38bdf8;
+}
+
+.mixer-pct {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #93c5fd;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.steer-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #64748b;
+  margin-top: -2px;
+}
+
+/* Pause Overlay Compact Sound Mixer */
+.pause-modal {
+  width: min(350px, 94vw);
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+.pause-sound-box {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 4px;
+  text-align: left;
+}
+
+.compact-mixer .mixer-row {
+  grid-template-columns: 64px 1fr 32px;
+  gap: 6px;
+  font-size: 10.5px;
+}
+
+.compact-mixer .mixer-range {
+  height: 16px;
+}
+
+@media (max-height: 410px) {
+  .pause-modal {
+    gap: 5px;
+    padding: 11px 14px;
+  }
+  .pause-modal h2 {
+    font-size: 18px;
+  }
+  .pause-sound-box {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .compact-mixer {
+    gap: 3px;
+  }
+  .launch-bar-wrap {
+    padding: 4px 10px 5px;
+    min-width: 214px;
+    gap: 3px;
+  }
+  .launch-track {
+    width: 196px;
+    height: 12px;
+  }
 }
 
 /* Weather & Light Damage HUD Pills */

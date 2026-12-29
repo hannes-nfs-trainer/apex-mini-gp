@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=45">
+  <link rel="stylesheet" href="./css/style.css?v=46">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=45",
-        "./js/tracks.js": "./js/tracks.js?v=45",
-        "./js/physics.js": "./js/physics.js?v=45",
-        "./js/ai.js": "./js/ai.js?v=45",
-        "./js/ghost.js": "./js/ghost.js?v=45",
-        "./js/renderer.js": "./js/renderer.js?v=45",
-        "./js/audio.js": "./js/audio.js?v=45",
-        "./js/championship.js": "./js/championship.js?v=45",
-        "./js/ui.js": "./js/ui.js?v=45",
-        "./js/main.js": "./js/main.js?v=45"
+        "./js/config.js": "./js/config.js?v=46",
+        "./js/tracks.js": "./js/tracks.js?v=46",
+        "./js/physics.js": "./js/physics.js?v=46",
+        "./js/ai.js": "./js/ai.js?v=46",
+        "./js/ghost.js": "./js/ghost.js?v=46",
+        "./js/renderer.js": "./js/renderer.js?v=46",
+        "./js/audio.js": "./js/audio.js?v=46",
+        "./js/championship.js": "./js/championship.js?v=46",
+        "./js/ui.js": "./js/ui.js?v=46",
+        "./js/main.js": "./js/main.js?v=46"
       }
     }
   </script>
@@ -147,10 +147,57 @@
                 </div>
               </div>
 
-              <div class="controls-card">
-                <div class="settings-col-title">Steuerung</div>
-                <span><b>Mac:</b> WASD / Pfeile · <b>Leertaste</b> Boost (DRS) · <b>Shift</b> Drift · <b>P</b> Pause</span>
-                <span><b>iPhone:</b> Links Analog-Lenkrad · Rechts Bremse &amp; Gas (hochziehen / beide = Drift) · ⚡ bei DRS</span>
+              <div class="steer-sens-card">
+                <div class="mixer-head-row">
+                  <span class="seg-label">Lenkstärke</span>
+                  <span class="mixer-pct" id="val-steer-sens">100% · Ausgewogen</span>
+                </div>
+                <input type="range" id="slider-steer-sens" class="mixer-range" min="60" max="130" step="5" value="100" aria-label="Lenkstärke">
+                <div class="steer-ends">
+                  <span>Sanft (60%)</span>
+                  <span>Standard</span>
+                  <span>Direkt (130%)</span>
+                </div>
+              </div>
+
+              <div class="sound-mixer-card" id="sound-mixer-card">
+                <div class="sound-mixer-head">
+                  <span class="settings-col-title" style="margin:0">🔊 Sound &amp; Audio</span>
+                  <div class="sound-mixer-head-actions">
+                    <button id="btn-sound-reset" class="sound-reset-btn" type="button" title="Sound auf Standard zurücksetzen">↺ Standard</button>
+                    <button id="toggle-sound" class="sound-master-toggle active" type="button" aria-label="Ton an oder aus">
+                      <span class="toggle-pill" id="pill-sound">AN</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="mixer-sliders" id="menu-mixer-sliders">
+                  <label class="mixer-row">
+                    <span class="mixer-name">🔊 Gesamt</span>
+                    <input type="range" id="slider-vol-master" class="mixer-range" min="0" max="100" step="5" value="85">
+                    <span class="mixer-pct" id="val-vol-master">85%</span>
+                  </label>
+                  <label class="mixer-row">
+                    <span class="mixer-name">🎵 Musik</span>
+                    <input type="range" id="slider-vol-music" class="mixer-range" min="0" max="100" step="5" value="100">
+                    <span class="mixer-pct" id="val-vol-music">100%</span>
+                  </label>
+                  <label class="mixer-row">
+                    <span class="mixer-name">🏎️ Motor &amp; Gas</span>
+                    <input type="range" id="slider-vol-engine" class="mixer-range" min="0" max="100" step="5" value="100">
+                    <span class="mixer-pct" id="val-vol-engine">100%</span>
+                  </label>
+                  <label class="mixer-row">
+                    <span class="mixer-name">🛞 Reifen &amp; Drift</span>
+                    <input type="range" id="slider-vol-tires" class="mixer-range" min="0" max="100" step="5" value="100">
+                    <span class="mixer-pct" id="val-vol-tires">100%</span>
+                  </label>
+                  <label class="mixer-row">
+                    <span class="mixer-name">⚡ Effekte &amp; Funk</span>
+                    <input type="range" id="slider-vol-sfx" class="mixer-range" min="0" max="100" step="5" value="100">
+                    <span class="mixer-pct" id="val-vol-sfx">100%</span>
+                  </label>
+                </div>
               </div>
             </div>
 
@@ -196,14 +243,13 @@
                   </div>
                   <span class="toggle-pill" id="pill-autogas">AUS</span>
                 </button>
+              </div>
 
-                <button id="toggle-sound" class="toggle-row active" type="button">
-                  <div class="toggle-info">
-                    <span class="toggle-name">Cinematic Sound &amp; Score</span>
-                    <span class="toggle-desc">Hans-Zimmer-Score, sanfter Antrieb &amp; Reifenquietschen</span>
-                  </div>
-                  <span class="toggle-pill" id="pill-sound">AN</span>
-                </button>
+              <div class="controls-card">
+                <div class="settings-col-title">Steuerung &amp; Start</div>
+                <span><b>Quickstart:</b> Beim Ampel-Countdown Gas alle ~0,5s im Takt antippen (nicht halten!) → Grün = Launch Boost.</span>
+                <span><b>Mac:</b> WASD / Pfeile · <b>Leertaste</b> Boost (DRS) · <b>Shift</b> Drift · <b>P</b> Pause · <b>M</b> Ton</span>
+                <span><b>iPhone:</b> Links Analog-Lenkrad · Rechts Bremse &amp; Gas (hochziehen / beide = Drift) · ⚡ bei DRS</span>
               </div>
             </div>
           </div>
@@ -257,11 +303,21 @@
         <div class="light-dot" data-light="4"></div>
       </div>
       <div id="launch-bar-wrap" class="launch-bar-wrap hidden">
-        <span class="launch-label">🚀 LAUNCH CONTROL · GAS IM GRÜNEN!</span>
+        <div class="launch-head">
+          <span class="launch-label" id="launch-label">🚀 GAS IM TAKT TIPPEN!</span>
+          <div class="launch-pips" aria-hidden="true">
+            <span class="launch-pip" id="launch-pip-0"></span>
+            <span class="launch-pip" id="launch-pip-1"></span>
+            <span class="launch-pip" id="launch-pip-2"></span>
+          </div>
+        </div>
         <div class="launch-track">
+          <div class="launch-fill" id="launch-fill"></div>
           <div class="launch-zone"></div>
+          <div class="launch-red-zone"></div>
           <div class="launch-needle" id="launch-needle"></div>
         </div>
+        <span class="launch-sub" id="launch-sub">Alle ~0,5s antippen · Im Grünen halten!</span>
       </div>
       <div id="race-banner" class="race-banner hidden"></div>
     </div>
@@ -382,9 +438,46 @@
 
   <!-- Pause Overlay -->
   <div id="pause-overlay" class="overlay modal-overlay hidden">
-    <div class="modal-card compact-modal">
+    <div class="modal-card compact-modal pause-modal">
       <h2>Pause</h2>
       <p id="pause-subtitle" class="modal-sub">Classic GP-Kurs</p>
+
+      <div class="pause-sound-box" id="pause-sound-box">
+        <div class="sound-mixer-head">
+          <span class="seg-label">🔊 Sound</span>
+          <button id="btn-pause-sound-toggle" class="sound-master-toggle active" type="button" aria-label="Ton an oder aus">
+            <span class="toggle-pill" id="pill-pause-sound">AN</span>
+          </button>
+        </div>
+        <div class="mixer-sliders compact-mixer" id="pause-mixer-sliders">
+          <label class="mixer-row">
+            <span class="mixer-name">Gesamt</span>
+            <input type="range" id="pause-vol-master" class="mixer-range" min="0" max="100" step="5" value="85">
+            <span class="mixer-pct" id="val-pause-master">85%</span>
+          </label>
+          <label class="mixer-row">
+            <span class="mixer-name">Musik</span>
+            <input type="range" id="pause-vol-music" class="mixer-range" min="0" max="100" step="5" value="100">
+            <span class="mixer-pct" id="val-pause-music">100%</span>
+          </label>
+          <label class="mixer-row">
+            <span class="mixer-name">Motor</span>
+            <input type="range" id="pause-vol-engine" class="mixer-range" min="0" max="100" step="5" value="100">
+            <span class="mixer-pct" id="val-pause-engine">100%</span>
+          </label>
+          <label class="mixer-row">
+            <span class="mixer-name">Reifen</span>
+            <input type="range" id="pause-vol-tires" class="mixer-range" min="0" max="100" step="5" value="100">
+            <span class="mixer-pct" id="val-pause-tires">100%</span>
+          </label>
+          <label class="mixer-row">
+            <span class="mixer-name">Effekte</span>
+            <input type="range" id="pause-vol-sfx" class="mixer-range" min="0" max="100" step="5" value="100">
+            <span class="mixer-pct" id="val-pause-sfx">100%</span>
+          </label>
+        </div>
+      </div>
+
       <div class="modal-actions-col">
         <button id="btn-resume" class="btn btn-primary" type="button">▶ Weiterfahren</button>
         <button id="btn-restart" class="btn btn-secondary" type="button">↻ Rennen neu starten</button>
@@ -587,6 +680,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=45"></script>
+  <script type="module" src="./js/main.js?v=46"></script>
 </body>
 </html>

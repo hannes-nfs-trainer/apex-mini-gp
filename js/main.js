@@ -61,7 +61,7 @@ class ApexMiniGP {
     this.saveData = loadSaveData();
     applyCustomToPlayerDriver(this.saveData);
     this.championship = new ChampionshipManager();
-    this.audio = new SoundEngine(this.saveData.settings.soundEnabled);
+    this.audio = new SoundEngine(this.saveData.settings);
     this.renderer = new GameRenderer(document.getElementById('game-container'));
 
     this.ui = new UIController({
@@ -71,7 +71,8 @@ class ApexMiniGP {
       onStartTimeTrial: (trackId) => this.startTimeTrial(trackId),
       onSelectPitCompound: (comp) => this.selectPitCompound(comp),
       onToggleSetting: (key) => this.toggleSetting(key),
-      onSetSetting: (key, val) => this.setSetting(key, val),
+      onSetSetting: (key, val, previewChannel) => this.setSetting(key, val, previewChannel),
+      onResetSoundSettings: () => this.resetSoundSettings(),
       onToggleHandlingMode: () => this.toggleHandlingMode(),
       onTogglePause: () => this.togglePause(),
       onRestartRace: () => this.restartCurrentSession(),
@@ -105,8 +106,7 @@ class ApexMiniGP {
     this.sessionMode = 'race'; // 'race' | 'timetrial' | 'qualifying'
     this.rivalDriverId = null;
     this.sessionBestLap = Infinity;
-    this.launchPos = 0;
-    this.launchLocked = null;
+    this.launch = this._createFreshLaunchState();
     this.weather = { state: 'dry', wetness: 0, willRain: false, warnLap: 99, startLap: 99, endLap: 99 };
     this.ghostRecorder = new GhostRecorder();
     this.ghostData = null;
@@ -141,16 +141,70 @@ class ApexMiniGP {
     requestAnimationFrame((ts) => this.loop(ts));
   }
 
+  _createFreshLaunchState() {
+    return {
+      rpm: 0.08,
+      targetRpm: 0.08,
+      prevGasDown: false,
+      holdTime: 0,
+      overRevHold: false,
+      lastTapTime: -9,
+      goodTaps: 0,
+      tapCount: 0,
+      lastCue: '',
+      cueTimer: 0,
+      pulse: 0,
+      beatPhase: 0
+    };
+  }
+
   toggleSetting(key) {
     this.saveData.settings[key] = !this.saveData.settings[key];
     writeSaveData(this.saveData);
-    this.audio.setEnabled(this.saveData.settings.soundEnabled, key === 'soundEnabled');
+    this.audio.applySoundSettings(this.saveData.settings);
+    if (key === 'soundEnabled') {
+      this.audio.setEnabled(this.saveData.settings.soundEnabled, true);
+    }
     this.ui.syncSettings(this.saveData.settings);
   }
 
-  setSetting(key, value) {
+  setSetting(key, value, previewChannel = null) {
     this.saveData.settings[key] = value;
+    // Automatically unmute when the user raises any volume slider above 0%
+    if (
+      (key === 'masterVolume' || key === 'musicVolume' || key === 'engineVolume' || key === 'tiresVolume' || key === 'sfxVolume') &&
+      value > 0 &&
+      !this.saveData.settings.soundEnabled
+    ) {
+      this.saveData.settings.soundEnabled = true;
+    }
     writeSaveData(this.saveData);
+    if (
+      key === 'masterVolume' ||
+      key === 'musicVolume' ||
+      key === 'engineVolume' ||
+      key === 'tiresVolume' ||
+      key === 'sfxVolume' ||
+      key === 'soundEnabled'
+    ) {
+      this.audio.applySoundSettings(this.saveData.settings);
+      if (previewChannel) {
+        this.audio.playChannelPreview(previewChannel);
+      }
+    }
+    this.ui.syncSettings(this.saveData.settings);
+  }
+
+  resetSoundSettings() {
+    this.saveData.settings.soundEnabled = true;
+    this.saveData.settings.masterVolume = 85;
+    this.saveData.settings.musicVolume = 100;
+    this.saveData.settings.engineVolume = 100;
+    this.saveData.settings.tiresVolume = 100;
+    this.saveData.settings.sfxVolume = 100;
+    writeSaveData(this.saveData);
+    this.audio.applySoundSettings(this.saveData.settings);
+    this.audio.playRadioBeep();
     this.ui.syncSettings(this.saveData.settings);
   }
 
@@ -256,6 +310,7 @@ class ApexMiniGP {
       startCompound: s.startCompound || 'soft',
       dynamicWeather: !isSolo && s.dynamicWeather !== false,
       qualifyingEnabled: !!s.qualifyingEnabled,
+      steerSensitivity: (Number.isFinite(s.steerSensitivity) ? s.steerSensitivity : 100) / 100,
       weather: this.weather,
       isSoloSession: isSolo,
       upgrades: this.saveData.upgrades || { engine: 0, brakes: 0, aero: 0, tires: 0, fuel: 0, pitstop: 0 },
@@ -327,13 +382,14 @@ class ApexMiniGP {
     this.renderer.snapCameraToCar(this.playerCar);
 
     this.raceTime = 0;
-    this.countdownTimer = 2.4; // Fast snappy start for Time Trial
+    this.countdownTimer = 2.85; // Fast snappy start for Time Trial (~1.2s)
     this.countdownStep = 3;
     this.finishCooldown = 0;
     this.lastResult = null;
     this.accumulator = 0;
 
     this.ui.clearInputs();
+    this.ui.setCountdownLaunchMode(false);
     this.ui.syncSettings({ ...this.saveData.settings, pitStopsEnabled: false });
     this.ui.setTrackHeader(this.currentTrack, 999, null, '⏱️ ZEITFAHREN');
     this.ui.updateStartLights(3, false, true);
@@ -392,6 +448,7 @@ class ApexMiniGP {
     this.accumulator = 0;
 
     this.ui.clearInputs();
+    this.ui.setCountdownLaunchMode(false);
     this.ui.syncSettings({ ...this.saveData.settings, pitStopsEnabled: false });
     this.ui.setTrackHeader(this.currentTrack, 1, null, '🏁 QUALIFYING (1 RD)');
     this.ui.updateStartLights(0, false, false);
@@ -502,10 +559,9 @@ class ApexMiniGP {
     this.prevPlayerLap = 1;
     this.radioPitWarned = false;
     this.radioRuinedWarned = false;
-    this.rivalAlertCooldown = 0;
+    this.rivalAlertCooldown = 6.0; // Let Launch Control start banner shine cleanly before rival proximity radio!
     this.sessionBestLap = Infinity;
-    this.launchPos = 0;
-    this.launchLocked = null;
+    this.launch = this._createFreshLaunchState();
 
     this.renderer.buildCars(this.cars);
     this.renderer.snapCameraToCar(this.playerCar);
@@ -518,6 +574,7 @@ class ApexMiniGP {
     this.accumulator = 0;
 
     this.ui.clearInputs();
+    this.ui.setCountdownLaunchMode(true);
     this.ui.syncSettings(this.saveData.settings);
     this.ui.setTrackHeader(
       this.currentTrack,
@@ -527,7 +584,7 @@ class ApexMiniGP {
         : null
     );
     this.ui.updateStartLights(0, false, true);
-    this.ui.updateLaunchBar(true, 0, null);
+    this.ui.updateLaunchBar(true, this.launch);
     const compInfo = TIRE_COMPOUNDS[this.playerCar.tireCompound] || TIRE_COMPOUNDS.soft;
     const rivalName = DRIVERS.find((d) => d.id === this.rivalDriverId)?.short || '';
     const rivalTag = rivalName ? ` · ⭐ Rivale: ${rivalName}` : '';
@@ -561,6 +618,7 @@ class ApexMiniGP {
     }
     this.state = 'menu';
     this.audio.setRacingActive(false);
+    this.ui.setCountdownLaunchMode(false);
     this.ui.clearInputs();
     this.renderer.disposeCars();
     this.ui.renderMenu(this.saveData);
@@ -596,31 +654,118 @@ class ApexMiniGP {
 
     if (this.state === 'countdown') {
       this.countdownTimer += dt;
-      const lightsShouldBeLit = Math.min(5, Math.floor(this.countdownTimer / 0.62) + 1);
-      if (this.countdownTimer < 3.55) {
+      const GO_TIME = 4.05;
+      const lightsShouldBeLit = Math.min(5, Math.max(0, Math.floor((this.countdownTimer + 0.35) / 0.65)));
+      if (this.countdownTimer < GO_TIME) {
         if (lightsShouldBeLit > this.countdownStep) {
           this.countdownStep = lightsShouldBeLit;
           this.ui.updateStartLights(this.countdownStep, false, true);
           this.audio.playStartBeep(false);
         }
-        // Launch Control timing needle during Race countdown (green zone = 0.62..0.84)
+
+        // Rhythm-Based Gas-Tap Launch Control during Race countdown!
+        // Tap Gas repeatedly at ~0.50-0.65s intervals to hold RPM in the green zone (56%..85%).
+        // Holding Gas or mashing too fast over-revs into Red (wheelspin)!
         if (this.sessionMode === 'race') {
-          this.launchPos = 0.5 + 0.45 * Math.sin(this.countdownTimer * 3.55 - 1.15);
-          const pressedGas = this.ui.input.gas || this.ui.input.boost || (this.ui.autoGas && (this.ui.input.reverse || this.ui.input.brake));
-          if (pressedGas && this.countdownTimer > 1.2 && this.launchPos >= 0.60 && this.launchPos <= 0.86) {
-            this.launchLocked = 'perfect';
+          const L = this.launch;
+          const gasDown = this.ui.isLaunchGasPressed();
+          const risingEdge = gasDown && !L.prevGasDown;
+          L.prevGasDown = gasDown;
+
+          if (risingEdge) {
+            const gap = L.lastTapTime >= 0 ? (this.countdownTimer - L.lastTapTime) : 0.55;
+            L.lastTapTime = this.countdownTimer;
+            L.tapCount++;
+            L.pulse = 1.0;
+
+            const kick = Math.max(0.15, 0.34 - 0.18 * L.targetRpm);
+            L.targetRpm = Math.min(1.0, L.targetRpm + kick);
+
+            if (L.tapCount === 1) {
+              L.goodTaps = 1;
+              L.lastCue = '';
+            } else if (gap < 0.34) {
+              // Button-mashing spikes extra hard into redline!
+              L.targetRpm = Math.min(1.0, L.targetRpm + 0.11);
+              L.lastCue = 'fast';
+              L.cueTimer = 0.70;
+            } else if (gap <= 0.78) {
+              L.goodTaps++;
+              L.lastCue = 'good';
+              L.cueTimer = 0.58;
+            } else {
+              L.lastCue = 'slow';
+              L.cueTimer = 0.70;
+            }
+
+            L.holdTime = 0;
+            L.overRevHold = false;
+            this.audio.playLaunchRevBlip(L.targetRpm, L.targetRpm > 0.85);
+            if (this.playerCar && L.targetRpm > 0.52) {
+              this.playerCar.backfireTimer = 0.11;
+            }
+          } else if (gasDown) {
+            L.holdTime += dt;
+            if (L.holdTime > 0.25) {
+              // Holding Gas continuously floods RPM into the red limiter -> must tap in rhythm!
+              L.overRevHold = true;
+              L.targetRpm = Math.min(1.0, L.targetRpm + 0.72 * dt);
+              L.lastCue = 'hold';
+              L.cueTimer = 0.45;
+            }
+          } else {
+            L.holdTime = 0;
+            L.overRevHold = false;
           }
-          this.ui.updateLaunchBar(true, this.launchPos, this.launchLocked);
+
+          if (!L.overRevHold) {
+            const decay = 0.05 + 0.50 * L.targetRpm;
+            L.targetRpm = Math.max(0.06, L.targetRpm - decay * dt);
+          }
+
+          const resp = L.targetRpm > L.rpm ? 15.0 : 8.5;
+          L.rpm += (L.targetRpm - L.rpm) * (1 - Math.exp(-resp * dt));
+          L.pulse = Math.max(0, L.pulse - dt * 4.2);
+          L.cueTimer = Math.max(0, L.cueTimer - dt);
+          if (L.cueTimer <= 0 && !L.overRevHold) L.lastCue = '';
+          L.beatPhase = (this.countdownTimer / 0.58) % 1;
+
+          // Keep countdown backfire timer ticking cleanly for subtle exhaust rev pop
+          if (this.playerCar && this.playerCar.backfireTimer > 0) {
+            this.playerCar.backfireTimer = Math.max(0, this.playerCar.backfireTimer - dt);
+          }
+
+          this.ui.updateLaunchBar(true, L);
+          this.audio.updateCountdownGrid(this.countdownStep, L.rpm, L.overRevHold);
+        } else {
+          this.audio.updateCountdownGrid(this.countdownStep, 0.15, false);
         }
-        this.audio.updateCountdownGrid(this.countdownStep);
       } else {
         this.ui.updateStartLights(5, true, true);
         this.ui.updateLaunchBar(false);
+        this.ui.setCountdownLaunchMode(false);
         this.audio.playStartBeep(true);
-        if (this.sessionMode === 'race' && this.launchLocked === 'perfect' && this.playerCar) {
-          this.playerCar.launchBoostTimer = PHYSICS.launchBoostDur;
-          this.audio.playBoost('launch');
-          this.ui.showBanner('🚀 PERFEKTER START! LAUNCH BOOST!', 1.8);
+        if (this.sessionMode === 'race' && this.playerCar) {
+          const L = this.launch;
+          const inGreen = L.rpm >= 0.56 && L.rpm <= 0.85;
+          const redline = L.rpm > 0.88 || L.overRevHold;
+          if (redline) {
+            this.playerCar.launchWheelspinTimer = 0.55;
+            this.audio.playLaunchWheelspin(0.95);
+            this.ui.showBanner('💨 DURCHDREHEN! ZU VIEL GAS — IM TAKT TIPPEN!', 1.9);
+          } else if (inGreen && L.goodTaps >= 3) {
+            this.playerCar.launchBoostTimer = PHYSICS.launchBoostDur;
+            this.playerCar.launchBoostPower = 1.0;
+            this.audio.playBoost('launch');
+            this.ui.showBanner('🚀 PERFEKTER START! LAUNCH BOOST!', 1.9);
+          } else if (inGreen || (L.rpm >= 0.44 && L.rpm <= 0.88 && L.goodTaps >= 2)) {
+            this.playerCar.launchBoostTimer = PHYSICS.launchBoostDur * 0.68;
+            this.playerCar.launchBoostPower = 0.55;
+            this.audio.playBoost('drift_mini');
+            this.ui.showBanner('⚡ GUTER START! (+BOOST)', 1.5);
+          } else {
+            this.ui.showBanner('GO! GO! GO!', 1.2);
+          }
         } else {
           this.ui.showBanner('GO! GO! GO!', 1.2);
         }

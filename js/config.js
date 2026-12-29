@@ -393,7 +393,8 @@ export const PHYSICS = {
   coastDecel: 2.0,         // Low rolling resistance -> car glides smoothly when lifting off!
   aeroDragDecel: 3.8,      // Smooth quadratic air resistance at top speed
   reverseMax: 12,
-  steerRate: 3.15,         // Responsive apex authority paired with progressive analog smoothing
+  steerRate: 3.15,         // AI steering authority (kept crisp for tight street hairpins)
+  playerSteerRate: 1.95,   // Calm, planted player steering base rate (zero twitching, agile in hairpins!)
   trailBrakeSteerBonus: 0.22, // Weight transfer onto front wheels while braking -> crisp apex turn-in!
   trailBrakeGripBonus: 0.15,  // Extra front bite under trail-braking
   driftSteerBonus: 1.22,   // Flowing rotation when actively drifting
@@ -418,9 +419,9 @@ export const PHYSICS = {
   drsSpeedBoost: 1.18,
   drsAccelBoost: 1.48,
   drsDuration: 1.85,
-  launchBoostSpeed: 1.16,
-  launchBoostAccel: 1.55,
-  launchBoostDur: 1.45,
+  launchBoostSpeed: 1.18,
+  launchBoostAccel: 1.60,
+  launchBoostDur: 1.60,
   maxDamageSpeedLoss: 0.10,
 
   slopeGravityAccel: 18.0, // Subtle uphill load & thrilling downhill push!
@@ -461,13 +462,26 @@ export function loadSaveData() {
       qualifyingEnabled: false,
       pitStopsEnabled: true,
       autoGas: false,
-      soundEnabled: true
+      steerSensitivity: 100, // 60..130 (%) player steering multiplier on calm base
+      soundEnabled: true,
+      masterVolume: 85,      // 0..100 (%)
+      musicVolume: 100,      // 0..100 (%)
+      engineVolume: 100,     // 0..100 (%)
+      tiresVolume: 100,      // 0..100 (%)
+      sfxVolume: 100         // 0..100 (%)
     }
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
+    const mergedSettings = { ...defaults.settings, ...(parsed.settings || {}) };
+    mergedSettings.steerSensitivity = clampInt(mergedSettings.steerSensitivity, 60, 130, 100);
+    mergedSettings.masterVolume = clampInt(mergedSettings.masterVolume, 0, 100, 85);
+    mergedSettings.musicVolume = clampInt(mergedSettings.musicVolume, 0, 100, 100);
+    mergedSettings.engineVolume = clampInt(mergedSettings.engineVolume, 0, 100, 100);
+    mergedSettings.tiresVolume = clampInt(mergedSettings.tiresVolume, 0, 100, 100);
+    mergedSettings.sfxVolume = clampInt(mergedSettings.sfxVolume, 0, 100, 100);
     return {
       money: Number.isFinite(parsed.money) ? Math.max(0, Math.round(parsed.money)) : 0,
       upgrades: { ...defaults.upgrades, ...(parsed.upgrades || {}) },
@@ -475,7 +489,7 @@ export function loadSaveData() {
       custom: { ...defaults.custom, ...(parsed.custom || {}) },
       trophies: { ...defaults.trophies, ...(parsed.trophies || {}) },
       bestLaps: { ...(parsed.bestLaps || {}) },
-      settings: { ...defaults.settings, ...(parsed.settings || {}) }
+      settings: mergedSettings
     };
   } catch {
     return defaults;
