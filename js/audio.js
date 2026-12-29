@@ -1,31 +1,71 @@
-// APEX MINI GP – Realistic Minimalist Motorsport & Relaxing Ambient Sound Engine (Web Audio API, iOS Safari safe)
+// APEX MINI GP – Dynamic F1 Action Soundtrack & Realistic Motorsport Sound Engine (Web Audio API, iOS Safari safe)
 // Features:
-// - Continuous, airy, relaxing Hans-Zimmer-inspired felt-piano & light warm string music across ALL screens
-// - ZERO constant humming/buzzing oscillators!
-// - Subtle organic background engine burble ("Motor-Gluckern") + deceleration lift-off burble ("blub-blub")
-// - Clean, responsive throttle & acceleration induction surge (audible when accelerating, calm when coasting)
-// - Realistic rubber-on-asphalt tire screech & drift sound (multi-band high-Q filtered noise — ZERO sine howling!)
-//   with silky smooth fade-in & fade-out triggered past cornering lean (bodyRoll) & drift!
+// - High-octane procedural F1 / Hans-Zimmer-inspired Action Music (134 BPM racing groove, driving 16th-note ostinato,
+//   punchy kick/snare/hi-hat/taiko drums, spiccato strings, soaring heroic anthem brass & dynamic speed/boost energy!)
+// - Energetic paddock/grid pulse in Menu & Garage, rising tension in Countdown, softened groove in Pause
+// - Independent Mixer Buses (Master, Musik, Motor & Gas, Reifen & Drift, Effekte & Funk) with zero reverb bleed
+// - Realistic rubber-on-asphalt tire screech, engine burble, gas intake surge & tactile Launch Control rev blips!
 
-// Warm D Minor progression: Dm -> Bb -> F -> C
-const AMBIENT_CHORDS = [
+// 8-Bar Heroic D Minor Motorsport Progression: Dm -> Bb -> C -> A -> Dm -> Gm -> Bb -> C/A
+const ACTION_CHORDS = [
   {
     bass: 73.42, fifth: 110.00, mid: 146.83, top: 220.00,
-    piano: [293.66, 440.00, 349.23, 329.63, 293.66, 440.00, 523.25, 440.00] // Dm
+    arp: [293.66, 349.23, 440.00, 587.33],
+    stab: [293.66, 440.00],
+    // Heroic soaring F1 anthem melody notes (step -> { f, dur } in 16th steps)
+    lead: { 0: { f: 587.33, d: 0.42 }, 6: { f: 523.25, d: 0.28 }, 10: { f: 440.00, d: 0.48 } }
   },
   {
     bass: 58.27, fifth: 87.31, mid: 116.54, top: 174.61,
-    piano: [293.66, 349.23, 466.16, 440.00, 349.23, 293.66, 349.23, 440.00] // Bb
-  },
-  {
-    bass: 87.31, fifth: 130.81, mid: 174.61, top: 261.63,
-    piano: [349.23, 440.00, 523.25, 440.00, 349.23, 523.25, 587.33, 523.25] // F
+    arp: [233.08, 293.66, 349.23, 466.16],
+    stab: [233.08, 349.23],
+    lead: { 0: { f: 466.16, d: 0.42 }, 6: { f: 440.00, d: 0.28 }, 10: { f: 349.23, d: 0.46 } }
   },
   {
     bass: 65.41, fifth: 98.00, mid: 130.81, top: 196.00,
-    piano: [329.63, 392.00, 440.00, 392.00, 329.63, 293.66, 329.63, 392.00] // C
+    arp: [261.63, 329.63, 392.00, 523.25],
+    stab: [261.63, 392.00],
+    lead: { 0: { f: 523.25, d: 0.40 }, 6: { f: 587.33, d: 0.30 }, 10: { f: 659.25, d: 0.48 } }
+  },
+  {
+    bass: 55.00, fifth: 82.41, mid: 110.00, top: 164.81,
+    arp: [220.00, 277.18, 329.63, 440.00],
+    stab: [220.00, 329.63],
+    lead: { 0: { f: 587.33, d: 0.32 }, 4: { f: 523.25, d: 0.32 }, 8: { f: 440.00, d: 0.62 } }
+  },
+  {
+    bass: 73.42, fifth: 110.00, mid: 146.83, top: 220.00,
+    arp: [293.66, 349.23, 440.00, 587.33],
+    stab: [293.66, 440.00],
+    lead: { 0: { f: 587.33, d: 0.42 }, 6: { f: 659.25, d: 0.28 }, 10: { f: 698.46, d: 0.48 } }
+  },
+  {
+    bass: 49.00, fifth: 73.42, mid: 98.00, top: 146.83,
+    arp: [196.00, 233.08, 293.66, 392.00],
+    stab: [196.00, 293.66],
+    lead: { 0: { f: 587.33, d: 0.42 }, 6: { f: 523.25, d: 0.28 }, 10: { f: 466.16, d: 0.48 } }
+  },
+  {
+    bass: 58.27, fifth: 87.31, mid: 116.54, top: 174.61,
+    arp: [233.08, 293.66, 349.23, 466.16],
+    stab: [233.08, 349.23],
+    lead: { 0: { f: 466.16, d: 0.36 }, 6: { f: 523.25, d: 0.28 }, 10: { f: 587.33, d: 0.48 } }
+  },
+  {
+    bass: 65.41, fifth: 98.00, mid: 130.81, top: 196.00,
+    arp: [261.63, 329.63, 392.00, 523.25],
+    stab: [261.63, 440.00],
+    lead: { 0: { f: 659.25, d: 0.36 }, 6: { f: 587.33, d: 0.28 }, 10: { f: 659.25, d: 0.45 } }
   }
 ];
+const AMBIENT_CHORDS = ACTION_CHORDS;
+
+// Galloping 16-step F1 ostinato bass rhythm (1 = main hit, 2 = accented octave hit, 0 = rest)
+const BASS_PATTERN_RACE = [2, 0, 1, 1, 0, 1, 2, 0, 1, 0, 1, 1, 0, 1, 2, 1];
+const BASS_PATTERN_MENU = [2, 0, 0, 1, 0, 0, 1, 0, 2, 0, 0, 1, 0, 0, 1, 0];
+const KICK_PATTERN_RACE = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0];
+const SNARE_PATTERN_RACE = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0];
+const STAB_PATTERN_RACE = [1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0];
 
 function smoothstep(edge0, edge1, x) {
   const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(1e-5, edge1 - edge0)));
@@ -131,8 +171,10 @@ export class SoundEngine {
     this.liftBurbleCooldown = 0;
     this.scoreTime = 0;
     this.chordIndex = 0;
-    this.pianoAccum = 0.55;
-    this.pianoStep = 0;
+    this.seqAccum = 0;
+    this.seqStep = 0;       // 0..15 within current bar
+    this.seqBar = 0;        // continuous bar counter (32-bar dynamic arrangement!)
+    this.raceIntensity = 0; // smooth 0..1 driven by car speed & active boost
     this.crowdCheerLevel = 0;
     this.backfireArmed = true;
   }
@@ -680,52 +722,394 @@ export class SoundEngine {
     }
   }
 
+  triggerRaceMusicDrop() {
+    // Snap sequencer cleanly to Beat 1 of Bar 0 so the full 134 BPM Action Groove drops right at GO!
+    this.seqStep = 0;
+    this.seqBar = 0;
+    this.seqAccum = 0.25; // Trigger Beat 1 immediately on next frame
+  }
+
   /**
-   * Relaxing Continuous Background Music (Felt Piano + Airy Warm Cushion) — plays smoothly ALL THE TIME!
+   * Dynamic High-Octane F1 Action Soundtrack (134 BPM racing / 122 BPM paddock / grid countdown tension!)
+   * Routed 100% through musicDryBus + musicRevBus so the Musik slider controls all layers cleanly.
    */
-  updateAmbientMusic(dt, appState = 'menu') {
+  updateAmbientMusic(dt, appState = 'menu', playerCar = null) {
     if (!this.unlocked || !this.ctx || !this.enabled || this.appHidden) return;
     if (this.ctx.state !== 'running') return;
-    const safeDt = Math.min(0.08, Math.max(0.001, dt || 0.016));
+    const safeDt = Math.min(0.06, Math.max(0.001, dt || 0.016));
     const now = this.ctx.currentTime;
 
-    this.scoreTime += safeDt;
-    const barDuration = appState === 'racing' ? 3.8 : 4.4;
-    const nextChordIdx = Math.floor(this.scoreTime / barDuration) % AMBIENT_CHORDS.length;
-    if (nextChordIdx !== this.chordIndex) {
-      this.chordIndex = nextChordIdx;
-      const c = AMBIENT_CHORDS[this.chordIndex];
-      this.padOscWarm.frequency.setTargetAtTime(c.mid, now, 0.75);
-      this.padOscMid.frequency.setTargetAtTime(c.top, now, 0.75);
-      this.padOscTop.frequency.setTargetAtTime(c.mid * 2.0, now, 0.75);
+    const isPaused = appState === 'paused';
+    const isCountdown = appState === 'countdown';
+    const isRacing = appState === 'racing' || appState === 'finishing';
+
+    // Smoothly track speed & boost energy for dynamic filter brightness & anthem drive!
+    let targetEnergy = isRacing ? 0.55 : isCountdown ? 0.42 : isPaused ? 0.10 : 0.30;
+    if (isRacing && playerCar) {
+      const spdFrac = Math.min(1, Math.abs(playerCar.speed || 0) / 58);
+      const boosting =
+        (playerCar.driftBoostTimer || 0) > 0 ||
+        (playerCar.drsActiveTimer || 0) > 0 ||
+        (playerCar.launchBoostTimer || 0) > 0 ||
+        (playerCar.slipstreamBoostTimer || 0) > 0;
+      targetEnergy = Math.min(1, 0.38 + spdFrac * 0.46 + (boosting ? 0.22 : 0));
+    }
+    this.raceIntensity += (targetEnergy - this.raceIntensity) * Math.min(1, safeDt * 3.5);
+
+    // Warm string cushion underpins the action groove
+    const padVol = isPaused ? 0.032 : isRacing ? 0.056 : isCountdown ? 0.048 : 0.046;
+    const padCutoff = isPaused ? 340 : isRacing ? (620 + this.raceIntensity * 380) : 520;
+    this.musicPadFilter.frequency.setTargetAtTime(padCutoff, now, 0.35);
+    this.musicPadGain.gain.setTargetAtTime(padVol, now, 0.35);
+
+    // 16th-note step sequencer (134 BPM racing -> ~112ms/step; 122 BPM menu/countdown -> ~123ms/step)
+    const bpm = isRacing ? 134 : isCountdown ? 128 : isPaused ? 104 : 122;
+    const stepDur = 60 / bpm / 4;
+    this.seqAccum += safeDt;
+    if (this.seqAccum < stepDur) return;
+    this.seqAccum = Math.min(this.seqAccum - stepDur, stepDur * 0.5);
+
+    const step = this.seqStep;
+    const barInCycle = this.seqBar % 32; // 4 x 8-bar dynamic sections!
+    const chordIdx = this.seqBar % ACTION_CHORDS.length;
+    const c = ACTION_CHORDS[chordIdx];
+
+    if (step === 0) {
+      this.chordIndex = chordIdx;
+      this.padOscWarm.frequency.setTargetAtTime(c.mid, now, 0.22);
+      this.padOscMid.frequency.setTargetAtTime(c.top, now, 0.22);
+      this.padOscTop.frequency.setTargetAtTime(c.mid * 2.0, now, 0.22);
     }
 
-    // Airy, non-droning light pad volume (purely subtle background warmth, never loud hum!)
-    const isPaused = appState === 'paused';
-    const isRacing = appState === 'racing' || appState === 'finishing';
-    const padVol = isPaused ? 0.042 : isRacing ? 0.068 : 0.062;
-    this.musicPadFilter.frequency.setTargetAtTime(isPaused ? 380 : isRacing ? 640 : 520, now, 0.45);
-    this.musicPadGain.gain.setTargetAtTime(padVol, now, 0.45);
+    const energy = this.raceIntensity;
 
-    // Relaxing felt-piano notes floating steadily in the concert hall across Menu, Garage, Racing & Pause!
-    const noteGap = isPaused ? 1.15 : isRacing ? 0.78 : 0.88;
-    this.pianoAccum += safeDt;
-    if (this.pianoAccum >= noteGap) {
-      this.pianoAccum -= noteGap;
-      const c = AMBIENT_CHORDS[this.chordIndex];
-      const step = this.pianoStep % c.piano.length;
-      this.pianoStep++;
-      if (step !== 6 || this.chordIndex % 2 === 0) {
-        const freq = c.piano[step];
-        const accent = step === 0 ? 1.0 : step === 4 ? 0.86 : 0.70;
-        const vel = accent * (isPaused ? 0.045 : isRacing ? 0.068 : 0.078);
-        this._triggerRelaxedPianoNote(now, freq, vel);
-        // On beat 0, add a gentle warm low-cello pluck (decays cleanly -> zero constant hum!)
-        if (step === 0 && !isPaused) {
-          this._triggerWarmBassPluck(now, c.bass * 2.0, isRacing ? 0.062 : 0.052);
-        }
+    if (isPaused) {
+      // Calm, softened low-key pulse while paused
+      if (step === 0 || step === 8) {
+        this._playActionBass(now, c.bass * 2.0, 0.055, 0.15, 0.20);
+      }
+      if (step === 0) {
+        this._triggerRelaxedPianoNote(now, c.arp[0], 0.048, 'music');
+      }
+    } else if (isCountdown) {
+      // Building starting-grid tension (driving 8th pulse + crisp ticking hi-hat + heartbeat kick)
+      if (step % 2 === 0) {
+        const accent = step % 4 === 0 ? 1.15 : 0.72;
+        this._playActionBass(now, c.bass * 2.0, 0.095 * accent, 0.35 + (step / 16) * 0.25, 0.11);
+      }
+      if (step % 4 === 0) {
+        this._playActionKick(now, 0.14);
+      }
+      this._playActionHat(now, step % 4 === 2 ? 0.036 : 0.020, false);
+    } else if (isRacing) {
+      // === FULL HIGH-OCTANE F1 ACTION SCORE ===
+      const section = Math.floor(barInCycle / 8); // 0: Groove, 1: Anthem Lead, 2: Turbo Arp, 3: Full Climax!
+      const isFillBar = (this.seqBar % 4) === 3;
+      const isClimaxFill = (this.seqBar % 8) === 7;
+
+      // 1) Punchy Kick Drum
+      if (KICK_PATTERN_RACE[step]) {
+        const kickAcc = step === 0 ? 1.08 : 0.94;
+        this._playActionKick(now, (0.19 + energy * 0.04) * kickAcc);
+      }
+
+      // 2) Crisp Cinematic Snare / Clap on 2 & 4 (+ energetic push on step 15 before climax!)
+      if (SNARE_PATTERN_RACE[step]) {
+        this._playActionSnare(now, 0.125 + energy * 0.035, true);
+      } else if (isFillBar && step === 14) {
+        this._playActionSnare(now, 0.085, false);
+      }
+
+      // 3) Driving 16th-Note Hi-Hat Pulse (off-beat open accents for racing forward momentum!)
+      const isOffbeat = step % 4 === 2;
+      const hatVol = isOffbeat ? 0.042 : (step % 2 === 0 ? 0.024 : 0.018);
+      this._playActionHat(now, hatVol * (0.8 + energy * 0.4), isOffbeat && (section === 1 || section === 3));
+
+      // 4) Epic Taiko / Floor-Tom Fills at end of every 4th & 8th bar!
+      if (isFillBar && step >= 12) {
+        const tomPitches = isClimaxFill ? [148, 128, 110, 88] : [132, 0, 108, 92];
+        const tp = tomPitches[step - 12];
+        if (tp > 0) this._playActionTom(now, tp, 0.155);
+      }
+
+      // 5) Galloping 16th-Note Hans-Zimmer / F1 Ostinato Bass
+      const bHit = BASS_PATTERN_RACE[step];
+      if (bHit) {
+        const octJump = (section >= 2 && step % 4 === 2) ? 2.0 : 1.0;
+        const bFreq = c.bass * 2.0 * octJump;
+        const bVol = (bHit === 2 ? 0.145 : 0.112) * (0.85 + energy * 0.25);
+        this._playActionBass(now, bFreq, bVol, 0.38 + energy * 0.48, 0.115);
+      }
+
+      // 6) Spiccato Action String Stabs (syncopated orchestral drive!)
+      if (STAB_PATTERN_RACE[step]) {
+        const stabVol = (section === 0 || section === 3 ? 0.072 : 0.052) * (0.8 + energy * 0.35);
+        this._playActionStringStab(now, c.stab, stabVol, 0.35 + energy * 0.50);
+      }
+
+      // 7) Turbo 16th-Note Shimmering Synth Arpeggio (Sections 2 & 3, or anytime on high-speed Boost!)
+      if (section >= 2 || energy > 0.78) {
+        const arpNote = c.arp[(step + (this.seqBar % 2)) % c.arp.length];
+        const arpVol = (section >= 2 ? 0.048 : 0.032) * (step % 2 === 0 ? 1.0 : 0.72);
+        this._playActionArp(now, arpNote, arpVol, 0.45 + energy * 0.45);
+      }
+
+      // 8) Heroic Soaring F1 Anthem Brass/Synth Lead (Sections 1 & 3 + heroic hits in Section 2!)
+      const leadEvt = c.lead[step];
+      if (leadEvt && (section === 1 || section === 3 || (section === 2 && step === 0))) {
+        const leadOct = section === 3 && step === 0 ? 1.0 : 1.0;
+        const leadVol = (section === 3 ? 0.095 : 0.082) * (0.88 + energy * 0.24);
+        this._playActionLead(now, leadEvt.f * leadOct, leadVol, leadEvt.d, 0.45 + energy * 0.50);
+      }
+    } else {
+      // === MENU / GARAGE / RESULTS: ENERGETIC F1 PADDOCK ACTION GROOVE (122 BPM) ===
+      if (step === 0 || step === 8) {
+        this._playActionKick(now, 0.115);
+      }
+      if (step === 4 || step === 12) {
+        this._playActionSnare(now, 0.052, false);
+      }
+      if (step % 2 === 0) {
+        this._playActionHat(now, step % 4 === 2 ? 0.024 : 0.014, false);
+      }
+      const bHit = BASS_PATTERN_MENU[step];
+      if (bHit) {
+        this._playActionBass(now, c.bass * 2.0, bHit === 2 ? 0.095 : 0.072, 0.28, 0.14);
+      }
+      if (step % 4 === 0) {
+        const arpNote = c.arp[(step / 4) % c.arp.length];
+        this._playActionArp(now, arpNote, 0.042, 0.32);
+      }
+      const leadEvt = c.lead[step];
+      if (leadEvt && (barInCycle % 16) >= 8) {
+        this._playActionLead(now, leadEvt.f, 0.052, leadEvt.d * 1.1, 0.28);
       }
     }
+
+    this.seqStep++;
+    if (this.seqStep >= 16) {
+      this.seqStep = 0;
+      this.seqBar++;
+    }
+  }
+
+  _playActionKick(now, vol) {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(128, now);
+    osc.frequency.exponentialRampToValueAtTime(46, now + 0.072);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.165);
+
+    osc.connect(g);
+    g.connect(this.musicDryBus);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
+
+  _playActionSnare(now, vol, withBody = true) {
+    if (this.whiteNoiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.whiteNoiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 1150;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 4200;
+
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+
+      src.connect(hp);
+      hp.connect(lp);
+      lp.connect(g);
+      g.connect(this.musicDryBus);
+      const revTap = this.ctx.createGain();
+      revTap.gain.value = 0.28;
+      g.connect(revTap);
+      revTap.connect(this.musicRevBus);
+      src.start(now, Math.random() * 1.2);
+      src.stop(now + 0.145);
+    }
+    if (withBody) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(205, now);
+      osc.frequency.exponentialRampToValueAtTime(125, now + 0.055);
+      const bg = this.ctx.createGain();
+      bg.gain.setValueAtTime(vol * 0.55, now);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.connect(bg);
+      bg.connect(this.musicDryBus);
+      osc.start(now);
+      osc.stop(now + 0.085);
+    }
+  }
+
+  _playActionHat(now, vol, open = false) {
+    if (!this.whiteNoiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.whiteNoiseBuffer;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.value = open ? 6200 : 7400;
+    flt.Q.value = 1.9;
+    const dur = open ? 0.095 : 0.032;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(flt);
+    flt.connect(g);
+    g.connect(this.musicDryBus);
+    src.start(now, Math.random() * 1.5);
+    src.stop(now + dur + 0.01);
+  }
+
+  _playActionTom(now, freq, vol) {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.56, now + 0.16);
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.frequency.value = 520;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+    osc.connect(flt);
+    flt.connect(g);
+    g.connect(this.musicDryBus);
+    const revTap = this.ctx.createGain();
+    revTap.gain.value = 0.35;
+    g.connect(revTap);
+    revTap.connect(this.musicRevBus);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
+
+  _playActionBass(now, freq, vol, brightness = 0.5, dur = 0.12) {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, now);
+
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.Q.value = 2.4;
+    const peakHz = 340 + brightness * 980;
+    flt.frequency.setValueAtTime(peakHz, now);
+    flt.frequency.exponentialRampToValueAtTime(165, now + dur);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.007);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.025);
+
+    osc.connect(flt);
+    flt.connect(g);
+    g.connect(this.musicDryBus);
+    const revTap = this.ctx.createGain();
+    revTap.gain.value = 0.12;
+    g.connect(revTap);
+    revTap.connect(this.musicRevBus);
+
+    osc.start(now);
+    osc.stop(now + dur + 0.04);
+  }
+
+  _playActionStringStab(now, freqs, vol, brightness = 0.5) {
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.Q.value = 1.1;
+    flt.frequency.setValueAtTime(750 + brightness * 1250, now);
+    flt.frequency.exponentialRampToValueAtTime(420, now + 0.16);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+    flt.connect(g);
+    g.connect(this.musicDryBus);
+    const revTap = this.ctx.createGain();
+    revTap.gain.value = 0.42;
+    g.connect(revTap);
+    revTap.connect(this.musicRevBus);
+
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freqs[i], now);
+      osc.detune.value = i === 0 ? -4 : 5;
+      osc.connect(flt);
+      osc.start(now);
+      osc.stop(now + 0.19);
+    }
+  }
+
+  _playActionArp(now, freq, vol, brightness = 0.5) {
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(1100 + brightness * 1400, now);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+    osc.connect(flt);
+    flt.connect(g);
+    g.connect(this.musicDryBus);
+    const revTap = this.ctx.createGain();
+    revTap.gain.value = 0.35;
+    g.connect(revTap);
+    revTap.connect(this.musicRevBus);
+
+    osc.start(now);
+    osc.stop(now + 0.165);
+  }
+
+  _playActionLead(now, freq, vol, dur = 0.42, brightness = 0.5) {
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'lowpass';
+    flt.Q.value = 1.4;
+    flt.frequency.setValueAtTime(520, now);
+    flt.frequency.exponentialRampToValueAtTime(1450 + brightness * 950, now + 0.045);
+    flt.frequency.exponentialRampToValueAtTime(760, now + dur);
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(vol, now + 0.032);
+    g.gain.setValueAtTime(vol * 0.88, now + Math.max(0.05, dur * 0.62));
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.08);
+
+    flt.connect(g);
+    g.connect(this.musicDryBus);
+    const revTap = this.ctx.createGain();
+    revTap.gain.value = 0.55;
+    g.connect(revTap);
+    revTap.connect(this.musicRevBus);
+
+    [-6, 6].forEach((det) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.detune.value = det;
+      osc.connect(flt);
+      osc.start(now);
+      osc.stop(now + dur + 0.10);
+    });
   }
 
   _triggerRelaxedPianoNote(now, freq, vol, bus = 'music') {
