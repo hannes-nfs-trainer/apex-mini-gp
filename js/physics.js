@@ -522,29 +522,43 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const isCounterSteering = car.isPlayer && absSlip > 0.08 && steer * prevSlipAngle > 0.05;
   const hasActiveSlide =
     absSlip > 0.10 || (car.frontSlideAmount || 0) > 0.12 || car.driftIntensity > 0.22;
+  // Straightening = actively counter-steering OR unwinding steering near center (< 0.30).
+  // Modulating steering between 0.32..1.00 during an active drift HOLDS the drift smoothly across wide, medium & tight curves!
   const isStraightening =
     car.isPlayer &&
     hasActiveSlide &&
     (isCounterSteering ||
-      Math.abs(steer) < 0.46 ||
-      (Math.abs(rawSteer) < 0.55 && Math.abs(rawSteer) < Math.abs(car.smoothSteer) - 0.16));
+      Math.abs(steer) < 0.30 ||
+      (Math.abs(rawSteer) < 0.26 && Math.abs(rawSteer) < Math.abs(car.smoothSteer) - 0.18));
 
-  // Drift Triggering:
-  // - Normal steering (< 0.82) stays in pure, calm Grip for rock-steady straights, sweepers & medium turns
-  // - Intentional full-lock push (> 0.82) at speed smoothly transitions into a controlled 4-wheel corner drift!
-  // - Explicit Drift (Shift / Brake-Slide / Brake-Tap) works from |steer| > 0.20; Drift-Modus auto-drifts from |steer| > 0.46!
+  // Universal All-Corner Drift Triggering with Smooth Hold Hysteresis:
+  // - Straights & gentle lane changes (< 0.70) stay 100% pure, calm Grip (zero twitchiness!)
+  // - Tight hairpins (from ~50 km/h / 9.5 u/s), medium bends & fast sweepers ALL initiate drift smoothly:
+  //   * Grip mode entry: |steer| > 0.70 (or > 0.54 while trail-braking!) -> natural corner push
+  //   * Drift-Modus entry: |steer| > 0.36
+  //   * Explicit Drift (Shift / Brake-Slide / Brake-Tap): |steer| > 0.22
+  // - Once drifting, holding ANY steering >= 0.32 sustains the drift so you can modulate wide sweepers & tight hairpins effortlessly!
+  const wasAlreadyDrifting = Boolean(car.isDrifting);
+  const minDriftSpeed = wasAlreadyDrifting ? 8.0 : 9.5;
+  const entrySteerThresh =
+    handlingMode === 'drift'
+      ? 0.36
+      : brake > 0.10
+      ? 0.54
+      : 0.70;
+  const holdDriftSteer = wasAlreadyDrifting && Math.abs(steer) > 0.32;
   const firmCornerPush =
     car.isPlayer &&
-    fwdSpeed > 16.5 &&
+    fwdSpeed > minDriftSpeed &&
     !isCounterSteering &&
-    Math.abs(steer) > (handlingMode === 'drift' ? 0.46 : 0.82) &&
-    (throttle > 0.20 || brake > 0.10 || fwdSpeed > 20.5);
+    (Math.abs(steer) > entrySteerThresh || holdDriftSteer) &&
+    (throttle > 0.12 || brake > 0.08 || fwdSpeed > 13.5);
   const driftRequested =
     !isOffroad &&
     !car.tiresRuined &&
-    fwdSpeed > 14.5 &&
+    fwdSpeed > minDriftSpeed &&
     !isCounterSteering &&
-    Math.abs(steer) > 0.20 &&
+    Math.abs(steer) > 0.22 &&
     (Boolean(controls.drift) || firmCornerPush);
 
   car.throttleInput = throttle;
@@ -560,24 +574,24 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     car.driftCharge = 0;
   } else if (driftRequested) {
     car.isDrifting = true;
-    car.driftGraceTimer = 0.13;
+    car.driftGraceTimer = 0.22;
     if (Math.abs(steer) > 0.22 && (absSlip < 0.14 || steer * (car.driftDirection || 0) >= 0)) {
       car.driftDirection = Math.sign(steer);
     }
     const garageBoost = track.theme === 'garage' ? 1.15 : 1.0;
     const steerScale = 0.65 + 0.35 * Math.min(1, Math.abs(steer) / 0.7);
-    car.driftCharge = Math.min(3.0, car.driftCharge + dt * garageBoost * steerScale * (0.76 + 0.38 * Math.min(1, fwdSpeed / 40)));
+    car.driftCharge = Math.min(3.0, car.driftCharge + dt * garageBoost * steerScale * (0.76 + 0.38 * Math.min(1, fwdSpeed / 36)));
     if ((car.drsActiveTimer || 0) <= 0) {
       car.drsCharge = Math.min(1, (car.drsCharge || 0) + dt * 0.12);
     }
-  } else if (car.isDrifting && car.driftGraceTimer > 0 && !isStraightening && Math.abs(steer) > 0.26 && !isOffroad && fwdSpeed > 14) {
+  } else if (car.isDrifting && car.driftGraceTimer > 0 && !isStraightening && Math.abs(steer) > 0.24 && !isOffroad && fwdSpeed > 8.0) {
     // Brief grace window prevents micro-corrections from cutting a long drift short (skipped if actively straightening!)
     car.driftGraceTimer = Math.max(0, car.driftGraceTimer - dt);
   } else {
     car.isDrifting = false;
     car.driftGraceTimer = 0;
     if (absSlip < 0.07) car.driftDirection = 0;
-    if (wasDrifting && !car.inLimpMode && fwdSpeed > 12 && car.driftCharge >= 0.22) {
+    if (wasDrifting && !car.inLimpMode && fwdSpeed > 9 && car.driftCharge >= 0.22) {
       const boostDurMul = upg ? upg.boostDurMul : 1.0;
       const power = Math.max(0, Math.min(1, (car.driftCharge - 0.22) / 2.28));
       const speedMul = 1.14 + power * 0.21;
@@ -601,26 +615,27 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     car.driftCharge = Math.max(0, car.driftCharge - dt * 4.5);
   }
 
-  const targetDrift = car.isDrifting ? Math.min(1, (fwdSpeed / PHYSICS.maxSpeed) * 1.22) : 0;
-  car.driftIntensity += (targetDrift - car.driftIntensity) * Math.min(1, dt * (car.isDrifting ? 9.0 : (isStraightening ? 13.0 : 9.5)));
+  // Keep slow hairpin drifts lush & lively (never fading out at 60-90 km/h!), scaling smoothly up to full 1.0!
+  const targetDrift = car.isDrifting ? Math.min(1, 0.48 + (fwdSpeed / PHYSICS.maxSpeed) * 0.78) : 0;
+  car.driftIntensity += (targetDrift - car.driftIntensity) * Math.min(1, dt * (car.isDrifting ? 10.5 : (isStraightening ? 13.5 : 9.5)));
 
   // Two-Stage Drift Progression (Player):
-  // Stage 1 (|slip| < ~11°): Rear kicks out crisply while front bites into the turn!
-  // Stage 2 (|slip| > ~11° -> 22°): Front axle ALSO breaks smoothly into a controlled 4-wheel corner slide!
+  // Stage 1 (|slip| < ~8°): Rear kicks out crisply while front bites into the turn!
+  // Stage 2 (|slip| > ~8° -> 18°): Front axle ALSO breaks smoothly into a controlled 4-wheel corner slide!
   if (car.isPlayer) {
     const canFrontSlide =
       !isOffroad &&
       !car.tiresRuined &&
-      fwdSpeed > 13.5 &&
+      fwdSpeed > 9.0 &&
       !isStraightening &&
-      (car.driftIntensity > 0.16 || absSlip > 0.21);
-    const frontSlideTrigger = smoothstep(0.14, 0.31, absSlip);
+      (car.driftIntensity > 0.16 || absSlip > 0.18);
+    const frontSlideTrigger = smoothstep(0.13, 0.30, absSlip);
     const targetFrontSlide = canFrontSlide
-      ? frontSlideTrigger * Math.min(1, 0.38 + car.driftIntensity * 0.72)
+      ? frontSlideTrigger * Math.min(1, 0.42 + car.driftIntensity * 0.68)
       : 0;
     const fsRate =
       targetFrontSlide > (car.frontSlideAmount || 0)
-        ? 6.8
+        ? 7.4
         : isStraightening
         ? 14.5
         : 8.8;
@@ -648,11 +663,11 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
 
   if (throttle > 0.01 && !(isOffroad && fwdSpeed >= topSpeed)) {
     // Kamm's Circle (Traction Circle) in deep 4-wheel slide:
-    // While all 4 tires are sliding sideways (frontSlideAmount > 0), lateral grip uses part of tire traction,
-    // keeping drift speed controlled (~180-195 km/h) -> straightening up unlocks 100% + Exit-Hook full-gas punch!
+    // Gentle speed trim at high entry speed (> 165 km/h), full lively drive in slow & uphill hairpins so drifts never bog down!
+    const highSpdSlideFactor = smoothstep(26, 46, fwdSpeed);
     const fsDriveScale =
       car.isPlayer && !isStraightening && (car.frontSlideAmount || 0) > 0.05
-        ? 1 - 0.44 * (car.frontSlideAmount || 0) * Math.min(1, absSlip / 0.34)
+        ? 1 - (0.14 + 0.26 * highSpdSlideFactor) * (car.frontSlideAmount || 0) * Math.min(1, absSlip / 0.36)
         : 1.0;
     // Instant crisp pickup when rejoining asphalt from offroad (no sluggish bog, no need to re-press gas!)
     const rejoinBoost =
@@ -745,17 +760,24 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       baseSteerRate = (PHYSICS.playerSteerRate || 1.92) * playerSteerSens;
       // Planted speed-sensitive Grip curve: 83% at 100 km/h -> 72% at 150 km/h -> 50% at 250 km/h -> 38% at 300 km/h!
       const gripStability = 1 - Math.min(0.62, Math.pow(speedNorm, 1.15) * 0.62);
-      // Drifting smoothly opens extra apex bite (+38% to +90%) without violent high-speed snapping!
+      // All-Corner Drift Rotation:
+      // - Fast sweepers: calm, modulatable wide arcs (hold 40-65% steer for sweeping 230+ km/h drifts!)
+      // - Tight hairpins (55-135 km/h): extra low-speed hairpin rotation unlocks tight 8-14m apex carving!
       const driftUnlock = Math.max(gripStability, 0.64);
       effectiveStability = gripStability + (driftUnlock - gripStability) * car.driftIntensity * 0.62;
-      driftBonus = 1 + 0.38 * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
+      const hairpinDriftAssist = (1 - smoothstep(0.16, 0.56, speedNorm)) * Math.max(0, (Math.abs(steer) - 0.55) / 0.45);
+      driftBonus = 1 + (0.40 + 0.28 * hairpinDriftAssist) * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
     } else {
       baseSteerRate = PHYSICS.steerRate;
       effectiveStability = 1 - Math.min(0.42, Math.pow(speedNorm, 1.35) * 0.42);
       driftBonus = 1 + (PHYSICS.driftSteerBonus - 1) * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
     }
 
-    const trailBrakeTurnBonus = 1 + PHYSICS.trailBrakeSteerBonus * (upg ? upg.trailBrakeSteerMul : 1.0) * trailBrake;
+    const trailBrakeTurnBonus =
+      1 +
+      (PHYSICS.trailBrakeSteerBonus + (car.isPlayer && car.isDrifting ? 0.14 : 0)) *
+        (upg ? upg.trailBrakeSteerMul : 1.0) *
+        trailBrake;
     const wornSteerPenalty = pitStopsEnabled && car.tireHealth < 25 ? 0.87 : 1.0;
     const dirSign = fwdSpeed >= 0 ? 1 : -1;
     targetYawRate =
@@ -853,8 +875,8 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     (absSlip > 0.09 || fs > 0.12 || wasDrifting);
 
   if (car.driftIntensity > 0.06 && !straighteningExit) {
-    // Stage 1 (rear kicks out): 0.46 controlled front bite -> Stage 2 (4-wheel slide): eases smoothly to 0.34 so front + rear glide together!
-    const baseDriftGrip = car.isPlayer ? (0.46 - 0.12 * fs) : PHYSICS.driftGripFactor;
+    // Stage 1 (rear kicks out): 0.44 agile turn-in -> Stage 2 (4-wheel slide): eases smoothly to 0.32 for effortless wide, medium & tight drifts!
+    const baseDriftGrip = car.isPlayer ? (0.44 - 0.12 * fs) : PHYSICS.driftGripFactor;
     const driftFactor = track.theme === 'garage' ? baseDriftGrip * 0.90 : baseDriftGrip;
     grip *= 1 - (1 - driftFactor) * car.driftIntensity;
   } else if (straighteningExit) {
@@ -882,19 +904,23 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
         car.driftExitHookPower = Math.max(car.driftExitHookPower || 0, hookStr);
       }
     } else if (car.driftIntensity > 0.15 && fs > 0.04) {
-      // 4-Wheel Slide Dynamics:
-      // 1) Natural 4-wheel lateral tire scrub trims excess entry speed smoothly into the ideal drift window (~175-195 km/h)
-      //    while gentle flow-carry keeps low-speed hairpins (~145-175 km/h) lively instead of stalling!
-      const excessOverDriftSweet = Math.max(0, newFwd - 33.5);
-      const scrubDecel = (excessOverDriftSweet * 0.48 + 3.6) * fs * Math.min(1, absSlip / 0.38);
-      const lowSpeedCarry = newFwd < 34 ? latScrubbed * (0.14 + 0.14 * fs) * Math.max(0.2, throttle) : 0;
-      newFwd = Math.max(12, newFwd + lowSpeedCarry - scrubDecel * dt);
+      // Corner-Aware 4-Wheel Slide Dynamics (works seamlessly on fast sweepers, medium bends AND tight hairpins!):
+      // 1) Fast sweepers (moderate steer 0.35-0.65) keep thrilling high drift flow (~215-255 km/h);
+      //    deep full-lock corners trim excess entry speed smoothly into the apex window (~175-195 km/h)
+      //    while strong low-speed carry keeps slow/uphill hairpins lively without stalling!
+      const deepLockFrac = Math.max(0.25, Math.min(1, (Math.abs(steer) - 0.25) / 0.75));
+      const sweetSpeed = 35.5 + (1 - deepLockFrac) * 12.5;
+      const excessOverDriftSweet = Math.max(0, newFwd - sweetSpeed);
+      const scrubDecel = (excessOverDriftSweet * 0.44 + 2.2 * deepLockFrac) * fs * Math.min(1, absSlip / 0.38);
+      const lowSpeedCarry = newFwd < 34 ? latScrubbed * (0.20 + 0.16 * fs) * Math.max(0.25, throttle) : 0;
+      newFwd = Math.max(10, newFwd + lowSpeedCarry - scrubDecel * dt);
 
       // 2) Controlled 4-wheel inward apex-slide glide: pulls the sliding car smoothly INTO the curve arc
-      //    so front + rear glide around EVERY tight hairpin cleanly without washing wide OR over-rotating!
+      //    (slightly stronger in slow tight hairpins so even 8-12m switchbacks carve cleanly without washing wide!)
       if (steer * prevSlipAngle < 0) {
-        const speedNormSlide = Math.min(1, curSpeed2D / 32);
-        const apexGlide = steer * fs * speedNormSlide * 4.2 * dt;
+        const speedNormSlide = Math.min(1, curSpeed2D / 28);
+        const tightApexMul = 1 + 0.45 * (1 - smoothstep(14, 34, curSpeed2D));
+        const apexGlide = steer * fs * speedNormSlide * 4.6 * tightApexMul * dt;
         newLat += apexGlide;
       }
     }

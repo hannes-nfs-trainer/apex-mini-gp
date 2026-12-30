@@ -1060,7 +1060,7 @@ export class UIController {
     const touchOuterDown = this.touchState.gasPointerId !== null; // Gas when manual (or during Launch countdown); Reverse (∨) when Auto-Gas!
     const touchReverseDown = this.autoGas && !this.countdownLaunchMode && touchOuterDown;
     const touchGasDown = (!this.autoGas || this.countdownLaunchMode) && touchOuterDown;
-    const isMovingFast = Math.abs(this.lastPlayerSpeed || 0) > 10;
+    const isMovingFast = Math.abs(this.lastPlayerSpeed || 0) > 8.5;
 
     // Only allow slide-up / dual-pedal drift when moving fast — when slow/stuck, Brake ALWAYS brakes & reverses cleanly!
     const allowSlideDrift = this.touchState.brakeSlideDrift && isMovingFast;
@@ -1123,7 +1123,7 @@ export class UIController {
     const touchOuterDown = this.touchState.gasPointerId !== null;
     const touchReverseDown = this.autoGas && touchOuterDown;
     const touchGasDown = !this.autoGas && touchOuterDown;
-    const isMovingFast = Math.abs(this.lastPlayerSpeed || 0) > 10;
+    const isMovingFast = Math.abs(this.lastPlayerSpeed || 0) > 8.5;
     const allowSlideDrift = this.touchState.brakeSlideDrift && isMovingFast;
     const dualPedalDrift = !this.autoGas && touchBrakeDown && touchGasDown && isMovingFast && Math.abs(steer) > 0.25;
 
