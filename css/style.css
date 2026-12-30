@@ -2485,35 +2485,6 @@ html, body {
   color: #a5f3fc;
 }
 
-.mode-pill[data-playmode="flyover"].active {
-  background: rgba(168, 85, 247, 0.30);
-  color: #e9d5ff;
-}
-
-.track-cam-btn {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(15, 23, 42, 0.65);
-  color: #e2e8f0;
-  border-radius: 6px;
-  padding: 2px 5px;
-  font-size: 10px;
-  line-height: 1.1;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background 0.14s, border-color 0.14s, transform 0.1s;
-}
-
-.track-cam-btn:hover {
-  background: rgba(168, 85, 247, 0.36);
-  border-color: rgba(192, 132, 252, 0.65);
-  transform: scale(1.06);
-}
-
-.track-card.is-flyover-mode:hover {
-  border-color: rgba(192, 132, 252, 0.55);
-  background: rgba(168, 85, 247, 0.12);
-}
-
 /* ==================== CINEMATIC 3D TRACK CAMERA FLYOVER OVERLAY ==================== */
 .flyover-overlay {
   display: flex;

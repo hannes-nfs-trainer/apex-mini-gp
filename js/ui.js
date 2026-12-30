@@ -1262,11 +1262,10 @@ export class UIController {
       const isNight = t.theme === 'night' || t.theme === 'garage' || t.theme === 'volcano';
       const isArctic = t.theme === 'arctic';
       const brCount = Array.isArray(t.branches) ? t.branches.length : 0;
-      const isFlyMode = this.playMode === 'flyover';
       const card = document.createElement('div');
       card.setAttribute('role', 'button');
       card.setAttribute('tabindex', '0');
-      card.className = `track-card${isNight ? ' is-night' : ''}${isArctic ? ' is-arctic' : ''}${brCount > 0 ? ' has-branches' : ''}${isFlyMode ? ' is-flyover-mode' : ''}`;
+      card.className = `track-card${isNight ? ' is-night' : ''}${isArctic ? ' is-arctic' : ''}${brCount > 0 ? ' has-branches' : ''}`;
       card.dataset.trackId = t.id;
       card.style.setProperty('--track-accent', t.accentColor);
 
@@ -1276,14 +1275,9 @@ export class UIController {
       const elevChip = t.elevBadge
         ? `<span class="track-chip chip-elev">${t.elevBadge}</span>`
         : '';
-      const bestText = isFlyMode
-        ? '🎥 Flug'
-        : best
+      const bestText = best
         ? formatTime(best)
         : (this.playMode === 'timetrial' ? 'Kein Ghost' : '—');
-      const camQuickBtn = !isFlyMode
-        ? `<button type="button" class="track-cam-btn" title="Strecken-Kamerafahrt ansehen" aria-label="Kamerafahrt ${t.name}">🎥</button>`
-        : '';
 
       // Show exact alternate-route names when browsing the "Routen" filter!
       const subText = (this.trackFilter === 'branches' && brCount > 0)
@@ -1295,7 +1289,6 @@ export class UIController {
         <div class="track-info">
           <div class="track-row-top">
             <span class="track-name">${t.flag || ''} ${t.name}</span>
-            ${camQuickBtn}
           </div>
           <div class="track-tag">${subText}</div>
           <div class="track-row-bot">
@@ -1304,19 +1297,9 @@ export class UIController {
           </div>
         </div>
       `;
-      const camBtn = card.querySelector('.track-cam-btn');
-      if (camBtn) {
-        camBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          this.cb.onUnlockAudio();
-          if (this.cb.onStartTrackFlyover) this.cb.onStartTrackFlyover(t.id);
-        });
-      }
       const activateCard = () => {
         this.cb.onUnlockAudio();
-        if (this.playMode === 'flyover' && this.cb.onStartTrackFlyover) {
-          this.cb.onStartTrackFlyover(t.id);
-        } else if (this.playMode === 'timetrial' && this.cb.onStartTimeTrial) {
+        if (this.playMode === 'timetrial' && this.cb.onStartTimeTrial) {
           this.cb.onStartTimeTrial(t.id);
         } else {
           this.cb.onStartSingleRace(t.id);

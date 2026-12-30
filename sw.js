@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apex-mini-gp-v60';
+const CACHE_NAME = 'apex-mini-gp-v61';
 const STATIC_ASSETS = [
   './vendor/three.module.min.js',
   './icons/icon-180.png',
