@@ -489,19 +489,19 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const brkRate = rawBrake > car.smoothBrake ? 15.0 : 18.0;
   car.smoothBrake += (rawBrake - car.smoothBrake) * Math.min(1, dt * brkRate);
 
-  // Direct, crisp steering response (zero sluggish lag on keyboard or touch, snappy self-centering!)
+  // Calm, speed-adaptive steering smoothing (filters micro-tremors at high speed, instant self-centering on release!)
   const spdNormSmooth = Math.min(1, Math.abs(fwdSpeed) / PHYSICS.maxSpeed);
   let steerSmoothRate;
   if (!car.isPlayer) {
     steerSmoothRate = 16.0;
   } else {
     const baseRate = controls.isAnalogSteer
-      ? (15.5 - spdNormSmooth * 2.5) + car.driftIntensity * 4.0
-      : (13.8 - spdNormSmooth * 2.3) + car.driftIntensity * 4.0;
+      ? (11.5 - spdNormSmooth * 2.8) + car.driftIntensity * 2.2
+      : (9.8 - spdNormSmooth * 2.8) + car.driftIntensity * 2.0;
     if (Math.abs(rawSteer) < 0.05) {
-      steerSmoothRate = baseRate * 1.45; // Instant, clean self-centering on release
+      steerSmoothRate = baseRate * 1.60; // Instant, clean self-centering on release
     } else if (rawSteer * car.smoothSteer < 0) {
-      steerSmoothRate = baseRate * 1.55; // Razor-sharp counter-steer & S-curve flicks
+      steerSmoothRate = baseRate * 1.50; // Crisp, controlled counter-steer & S-curve transitions
     } else {
       steerSmoothRate = baseRate;
     }
@@ -530,15 +530,15 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       (Math.abs(rawSteer) < 0.55 && Math.abs(rawSteer) < Math.abs(car.smoothSteer) - 0.16));
 
   // Drift Triggering:
-  // - Moderate steering (< 0.72) stays in calm, direct Grip for clean straights & sweepers
-  // - Full steering lock (> 0.72) at speed (under gas, brake OR lift-off coast!) smoothly slides into a 4-wheel corner drift!
-  // - Explicit Drift (Shift / Brake-Slide) works from |steer| > 0.20; Drift-Modus auto-drifts from |steer| > 0.38!
+  // - Normal steering (< 0.82) stays in pure, calm Grip for rock-steady straights, sweepers & medium turns
+  // - Intentional full-lock push (> 0.82) at speed smoothly transitions into a controlled 4-wheel corner drift!
+  // - Explicit Drift (Shift / Brake-Slide / Brake-Tap) works from |steer| > 0.20; Drift-Modus auto-drifts from |steer| > 0.46!
   const firmCornerPush =
     car.isPlayer &&
-    fwdSpeed > 15.5 &&
+    fwdSpeed > 16.5 &&
     !isCounterSteering &&
-    Math.abs(steer) > (handlingMode === 'drift' ? 0.38 : 0.72) &&
-    (throttle > 0.20 || brake > 0.10 || fwdSpeed > 19.5);
+    Math.abs(steer) > (handlingMode === 'drift' ? 0.46 : 0.82) &&
+    (throttle > 0.20 || brake > 0.10 || fwdSpeed > 20.5);
   const driftRequested =
     !isOffroad &&
     !car.tiresRuined &&
@@ -614,7 +614,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       fwdSpeed > 13.5 &&
       !isStraightening &&
       (car.driftIntensity > 0.16 || absSlip > 0.21);
-    const frontSlideTrigger = smoothstep(0.18, 0.37, absSlip);
+    const frontSlideTrigger = smoothstep(0.14, 0.31, absSlip);
     const targetFrontSlide = canFrontSlide
       ? frontSlideTrigger * Math.min(1, 0.38 + car.driftIntensity * 0.72)
       : 0;
@@ -732,7 +732,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   // Faster speed = calmer, wider, planted F1 steering; adjustable via player steerSensitivity setting!
   const absSpeed = Math.abs(fwdSpeed);
   const trailBrake = brake * Math.min(1, absSpeed / 20);
-  const playerSteerSens = Math.max(0.55, Math.min(1.40, options.steerSensitivity ?? 1.0));
+  const playerSteerSens = Math.max(0.40, Math.min(1.40, options.steerSensitivity ?? 1.0));
   let targetYawRate = 0;
   if (absSpeed > 0.35) {
     const speedFactor = fwdSpeed < 0 ? Math.min(1, absSpeed / 5.2) : Math.min(1, absSpeed / 10.5);
@@ -742,13 +742,13 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     let driftBonus;
     let baseSteerRate;
     if (car.isPlayer) {
-      baseSteerRate = (PHYSICS.playerSteerRate || 2.45) * playerSteerSens;
-      // Direct, calm Grip curve on straights & sweepers (~22% calmer than v45 at partial steer)
-      const gripStability = 1 - Math.min(0.62, Math.pow(speedNorm, 1.25) * 0.62);
-      // Full-lock / Drift unlocks strong apex bite so you carve cleanly around EVERY tight hairpin!
-      const driftUnlock = Math.max(gripStability, 0.88);
-      effectiveStability = gripStability + (driftUnlock - gripStability) * car.driftIntensity * 0.85;
-      driftBonus = 1 + 0.56 * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
+      baseSteerRate = (PHYSICS.playerSteerRate || 1.92) * playerSteerSens;
+      // Planted speed-sensitive Grip curve: 83% at 100 km/h -> 72% at 150 km/h -> 50% at 250 km/h -> 38% at 300 km/h!
+      const gripStability = 1 - Math.min(0.62, Math.pow(speedNorm, 1.15) * 0.62);
+      // Drifting smoothly opens extra apex bite (+38% to +90%) without violent high-speed snapping!
+      const driftUnlock = Math.max(gripStability, 0.64);
+      effectiveStability = gripStability + (driftUnlock - gripStability) * car.driftIntensity * 0.62;
+      driftBonus = 1 + 0.38 * car.driftIntensity * (upg ? upg.driftSlipMul : 1.0);
     } else {
       baseSteerRate = PHYSICS.steerRate;
       effectiveStability = 1 - Math.min(0.42, Math.pow(speedNorm, 1.35) * 0.42);
@@ -782,11 +782,11 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       }
     }
   }
-  // Direct, snappy angular-velocity response (zero floaty lag, instant corner turn-in & clean exit!)
+  // Smooth, planted angular-velocity response (zero twitchiness at speed, crisp unwind on exit!)
   const yawDampRate = !car.isPlayer
     ? 18.0
-    : (19.0 - Math.min(1, absSpeed / PHYSICS.maxSpeed) * 2.5) +
-      car.driftIntensity * 4.0 +
+    : (14.5 - Math.min(1, absSpeed / PHYSICS.maxSpeed) * 2.8) +
+      car.driftIntensity * 2.4 +
       (isStraightening ? 5.5 : 0);
   car.yawRate += (targetYawRate - car.yawRate) * (1 - Math.exp(-yawDampRate * dt));
   car.heading = wrapAngle(car.heading + car.yawRate * dt);
@@ -853,8 +853,8 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     (absSlip > 0.09 || fs > 0.12 || wasDrifting);
 
   if (car.driftIntensity > 0.06 && !straighteningExit) {
-    // Stage 1 (rear kicks out): 0.55 firm front bite -> Stage 2 (4-wheel slide): eases smoothly to 0.39 so front + rear glide together!
-    const baseDriftGrip = car.isPlayer ? (0.55 - 0.16 * fs) : PHYSICS.driftGripFactor;
+    // Stage 1 (rear kicks out): 0.46 controlled front bite -> Stage 2 (4-wheel slide): eases smoothly to 0.34 so front + rear glide together!
+    const baseDriftGrip = car.isPlayer ? (0.46 - 0.12 * fs) : PHYSICS.driftGripFactor;
     const driftFactor = track.theme === 'garage' ? baseDriftGrip * 0.90 : baseDriftGrip;
     grip *= 1 - (1 - driftFactor) * car.driftIntensity;
   } else if (straighteningExit) {
@@ -894,7 +894,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       //    so front + rear glide around EVERY tight hairpin cleanly without washing wide OR over-rotating!
       if (steer * prevSlipAngle < 0) {
         const speedNormSlide = Math.min(1, curSpeed2D / 32);
-        const apexGlide = steer * fs * speedNormSlide * 6.8 * dt;
+        const apexGlide = steer * fs * speedNormSlide * 4.2 * dt;
         newLat += apexGlide;
       }
     }

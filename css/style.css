@@ -1835,7 +1835,7 @@ html, body {
   position: absolute;
   left: calc(4px + var(--safe-left));
   bottom: calc(4px + var(--safe-bottom));
-  width: 210px;
+  width: 228px;
   height: 146px;
   display: flex;
   align-items: flex-end;
@@ -1847,7 +1847,7 @@ html, body {
 
 .steer-rail {
   position: relative;
-  width: 158px;
+  width: 176px;
   height: 46px;
   border-radius: 999px;
   background: rgba(8, 12, 22, 0.44);
@@ -2304,8 +2304,8 @@ html, body {
   .garage-tab { padding: 6px 4px; font-size: 11px; }
   .stage-stats-card { padding: 6px 8px; gap: 3px; }
   .stat-row { font-size: 10px; }
-  .touch-steer-zone { width: 196px; height: 132px; padding: 0 0 10px 10px; }
-  .steer-rail { width: 148px; height: 42px; }
+  .touch-steer-zone { width: 214px; height: 132px; padding: 0 0 10px 10px; }
+  .steer-rail { width: 166px; height: 42px; }
   .steer-knob { width: 32px; height: 32px; }
   .brake-circle { width: 58px; height: 58px; }
   .gas-circle { width: 68px; height: 68px; }

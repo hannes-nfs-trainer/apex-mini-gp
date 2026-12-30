@@ -103,6 +103,8 @@ export class UIController {
       menuMixerSliders: document.getElementById('menu-mixer-sliders'),
       sliderSteerSens: document.getElementById('slider-steer-sens'),
       valSteerSens: document.getElementById('val-steer-sens'),
+      pauseSteerSens: document.getElementById('pause-steer-sens'),
+      valPauseSteerSens: document.getElementById('val-pause-steer-sens'),
       soundSliders: {
         masterVolume: {
           menu: document.getElementById('slider-vol-master'),
@@ -493,13 +495,16 @@ export class UIController {
       });
     }
 
-    // Steering Sensitivity slider (60%..130%, default 100% on calm base curve)
-    if (this.els.sliderSteerSens) {
-      this.els.sliderSteerSens.addEventListener('input', (e) => {
-        const val = Math.max(60, Math.min(130, parseInt(e.target.value, 10) || 100));
+    // Steering Sensitivity slider (40%..130%, synced live between Options Menu & Pause Overlay)
+    const bindSteerSens = (el) => {
+      if (!el) return;
+      el.addEventListener('input', (e) => {
+        const val = Math.max(40, Math.min(130, parseInt(e.target.value, 10) || 100));
         this.cb.onSetSetting('steerSensitivity', val);
       });
-    }
+    };
+    bindSteerSens(this.els.sliderSteerSens);
+    bindSteerSens(this.els.pauseSteerSens);
 
     // Granular Sound Mixer Sliders (both Options Menu & Pause Overlay stay live-synced!)
     Object.entries(this.els.soundSliders).forEach(([settingKey, refs]) => {
@@ -693,20 +698,20 @@ export class UIController {
     document.addEventListener('gesturestart', prevent, { passive: false });
     document.addEventListener('gesturechange', prevent, { passive: false });
 
-    // Left Thumb: True Proportional Analog Steering Rail (velvet deadzone + cubic precision curve!)
+    // Left Thumb: True Proportional Analog Steering Rail (calm precision curve, full lock cleanly at rail edges!)
     const steerPad = this.els.touchSteerPad;
     const steerRail = this.els.touchSteerRail || steerPad;
     const updateSteerFromX = (clientX) => {
       const rect = steerRail.getBoundingClientRect();
       const center = rect.left + rect.width * 0.5;
-      const halfTravel = Math.max(36, rect.width * 0.44);
+      const halfTravel = Math.max(44, rect.width * 0.49);
       const raw = Math.max(-1, Math.min(1, (clientX - center) / halfTravel));
-      const dead = 0.055;
+      const dead = 0.075;
       let val = 0;
       if (Math.abs(raw) > dead) {
         const norm = (Math.abs(raw) - dead) / (1 - dead);
-        // Direct, responsive progressive curve: immediate feel near center, effortless full-lock drift at edges!
-        val = Math.sign(raw) * (0.58 * norm + 0.42 * norm * norm);
+        // Smooth progressive curve: surgical fine-steering through center 75%, intentional drift lock at rail edges!
+        val = Math.sign(raw) * (0.28 * norm + 0.72 * Math.pow(norm, 2.4));
       }
       this.touchState.steerValue = val;
       if (Math.abs(val) < 0.20) {
@@ -963,7 +968,8 @@ export class UIController {
       this.els.touchSteerRail.classList.toggle('active', this.touchState.steerPointerId !== null);
     }
     if (this.els.touchSteerKnob) {
-      const travelPx = 56;
+      const railW = this.els.touchSteerRail?.clientWidth || 168;
+      const travelPx = Math.max(48, (railW - 38) * 0.5);
       this.els.touchSteerKnob.style.transform = `translate3d(${(sv * travelPx).toFixed(1)}px, 0, 0)`;
     }
     if (this.els.touchSteerFill) {
@@ -1207,16 +1213,22 @@ export class UIController {
       if (refs.pauseVal) refs.pauseVal.textContent = `${val}%`;
     });
 
-    // Sync Steering Sensitivity Slider
+    // Sync Steering Sensitivity Sliders (Options + Pause)
     const steerSens = Number.isFinite(settings.steerSensitivity)
-      ? Math.max(60, Math.min(130, Math.round(settings.steerSensitivity)))
+      ? Math.max(40, Math.min(130, Math.round(settings.steerSensitivity)))
       : 100;
     if (this.els.sliderSteerSens && document.activeElement !== this.els.sliderSteerSens) {
       this.els.sliderSteerSens.value = String(steerSens);
     }
+    if (this.els.pauseSteerSens && document.activeElement !== this.els.pauseSteerSens) {
+      this.els.pauseSteerSens.value = String(steerSens);
+    }
+    const tag = steerSens <= 70 ? 'Sehr sanft' : steerSens < 95 ? 'Sanft' : steerSens <= 105 ? 'Ausgewogen' : 'Direkt';
     if (this.els.valSteerSens) {
-      const tag = steerSens <= 80 ? 'Sehr sanft' : steerSens < 95 ? 'Sanft' : steerSens <= 105 ? 'Ausgewogen' : 'Direkt';
       this.els.valSteerSens.textContent = `${steerSens}% · ${tag}`;
+    }
+    if (this.els.valPauseSteerSens) {
+      this.els.valPauseSteerSens.textContent = `${steerSens}%`;
     }
 
     this.els.gaugeTiresWrap.classList.toggle('hidden', !settings.pitStopsEnabled);

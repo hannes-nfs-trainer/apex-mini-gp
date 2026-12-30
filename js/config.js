@@ -395,7 +395,7 @@ export const PHYSICS = {
   aeroDragDecel: 3.8,      // Smooth quadratic air resistance at top speed
   reverseMax: 12,
   steerRate: 3.15,         // AI steering authority (kept crisp for tight street hairpins)
-  playerSteerRate: 2.45,   // Direct, responsive player grip base rate (calmer than 3.15, zero sluggishness!)
+  playerSteerRate: 1.92,   // Calm, planted F1 player steering base rate (smooth on straights, agile in hairpins!)
   trailBrakeSteerBonus: 0.22, // Weight transfer onto front wheels while braking -> crisp apex turn-in!
   trailBrakeGripBonus: 0.15,  // Extra front bite under trail-braking
   driftSteerBonus: 1.22,   // Flowing rotation when actively drifting
@@ -463,7 +463,7 @@ export function loadSaveData() {
       qualifyingEnabled: false,
       pitStopsEnabled: true,
       autoGas: false,
-      steerSensitivity: 100, // 60..130 (%) player steering multiplier on calm base
+      steerSensitivity: 100, // 40..130 (%) player steering multiplier on calm base
       soundEnabled: true,
       masterVolume: 85,      // 0..100 (%)
       musicVolume: 100,      // 0..100 (%)
@@ -477,7 +477,7 @@ export function loadSaveData() {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     const mergedSettings = { ...defaults.settings, ...(parsed.settings || {}) };
-    mergedSettings.steerSensitivity = clampInt(mergedSettings.steerSensitivity, 60, 130, 100);
+    mergedSettings.steerSensitivity = clampInt(mergedSettings.steerSensitivity, 40, 130, 100);
     mergedSettings.masterVolume = clampInt(mergedSettings.masterVolume, 0, 100, 85);
     mergedSettings.musicVolume = clampInt(mergedSettings.musicVolume, 0, 100, 100);
     mergedSettings.engineVolume = clampInt(mergedSettings.engineVolume, 0, 100, 100);

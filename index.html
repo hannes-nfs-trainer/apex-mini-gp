@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=57">
+  <link rel="stylesheet" href="./css/style.css?v=58">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=57",
-        "./js/tracks.js": "./js/tracks.js?v=57",
-        "./js/physics.js": "./js/physics.js?v=57",
-        "./js/ai.js": "./js/ai.js?v=57",
-        "./js/ghost.js": "./js/ghost.js?v=57",
-        "./js/renderer.js": "./js/renderer.js?v=57",
-        "./js/audio.js": "./js/audio.js?v=57",
-        "./js/championship.js": "./js/championship.js?v=57",
-        "./js/ui.js": "./js/ui.js?v=57",
-        "./js/main.js": "./js/main.js?v=57"
+        "./js/config.js": "./js/config.js?v=58",
+        "./js/tracks.js": "./js/tracks.js?v=58",
+        "./js/physics.js": "./js/physics.js?v=58",
+        "./js/ai.js": "./js/ai.js?v=58",
+        "./js/ghost.js": "./js/ghost.js?v=58",
+        "./js/renderer.js": "./js/renderer.js?v=58",
+        "./js/audio.js": "./js/audio.js?v=58",
+        "./js/championship.js": "./js/championship.js?v=58",
+        "./js/ui.js": "./js/ui.js?v=58",
+        "./js/main.js": "./js/main.js?v=58"
       }
     }
   </script>
@@ -155,9 +155,9 @@
                   <span class="seg-label">Lenkstärke</span>
                   <span class="mixer-pct" id="val-steer-sens">100% · Ausgewogen</span>
                 </div>
-                <input type="range" id="slider-steer-sens" class="mixer-range" min="60" max="130" step="5" value="100" aria-label="Lenkstärke">
+                <input type="range" id="slider-steer-sens" class="mixer-range" min="40" max="130" step="5" value="100" aria-label="Lenkstärke">
                 <div class="steer-ends">
-                  <span>Sanft (60%)</span>
+                  <span>Sehr sanft (40%)</span>
                   <span>Standard</span>
                   <span>Direkt (130%)</span>
                 </div>
@@ -479,6 +479,11 @@
             <input type="range" id="pause-vol-sfx" class="mixer-range" min="0" max="100" step="5" value="100">
             <span class="mixer-pct" id="val-pause-sfx">100%</span>
           </label>
+          <label class="mixer-row">
+            <span class="mixer-name">🎮 Lenkung</span>
+            <input type="range" id="pause-steer-sens" class="mixer-range" min="40" max="130" step="5" value="100">
+            <span class="mixer-pct" id="val-pause-steer-sens">100%</span>
+          </label>
         </div>
       </div>
 
@@ -752,6 +757,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=57"></script>
+  <script type="module" src="./js/main.js?v=58"></script>
 </body>
 </html>
