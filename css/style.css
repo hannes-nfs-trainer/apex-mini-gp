@@ -1197,12 +1197,22 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 1px;
+  flex-shrink: 0;
+}
+
+.track-filter-row::-webkit-scrollbar {
+  display: none;
 }
 
 .track-filters {
   display: inline-flex;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .filter-pill {
@@ -1214,6 +1224,7 @@ html, body {
   font-family: inherit;
   font-size: 11px;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease;
 }
@@ -1224,8 +1235,8 @@ html, body {
 }
 
 .filter-pill.active {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.18);
   color: #ffffff;
 }
 
@@ -1243,10 +1254,40 @@ html, body {
   align-content: start;
 }
 
-@media (max-width: 780px) {
+@media (max-width: 960px) {
   .track-picker {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.track-group-header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px 2px;
+  margin-top: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.track-group-header:first-child {
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.track-group-count {
+  font-size: 10px;
+  font-weight: 800;
+  color: #64748b;
+  background: rgba(255, 255, 255, 0.06);
+  border-radius: 999px;
+  padding: 1px 7px;
 }
 
 .track-picker::-webkit-scrollbar {
@@ -1262,18 +1303,75 @@ html, body {
   min-width: 0;
   width: 100%;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.048);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-left: 3px solid var(--track-accent, #ff3b30);
-  border-radius: 11px;
-  padding: 10px 11px;
+  border-radius: 12px;
+  padding: 8px 10px 8px 8px;
   color: var(--text);
   text-align: left;
   cursor: pointer;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
   transition: transform 0.10s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.track-svg-box {
+  width: 62px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: rgba(6, 10, 18, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.track-mini-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.track-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.track-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.track-chip {
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  line-height: 1.35;
+}
+
+.chip-branch {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  color: #7dd3fc;
+}
+
+.chip-elev {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: #cbd5e1;
 }
 
 .track-card.is-night {
@@ -1859,13 +1957,13 @@ html, body {
   pointer-events: none;
 }
 
-/* Generous invisible thumb hit area in bottom-left; razor-clean pill rail inside */
+/* Generous invisible thumb hit area in bottom-left; scales cleanly with --touch-scale! */
 .touch-steer-zone {
   position: absolute;
   left: calc(4px + var(--safe-left));
   bottom: calc(4px + var(--safe-bottom));
-  width: 228px;
-  height: 146px;
+  width: min(48vw, calc(228px * var(--touch-scale, 1)));
+  height: calc(146px * var(--touch-scale, 1));
   display: flex;
   align-items: flex-end;
   justify-content: flex-start;
@@ -1876,8 +1974,8 @@ html, body {
 
 .steer-rail {
   position: relative;
-  width: 176px;
-  height: 46px;
+  width: min(42vw, calc(176px * var(--touch-scale, 1)));
+  height: calc(46px * var(--touch-scale, 1));
   border-radius: 999px;
   background: rgba(8, 12, 22, 0.44);
   border: 1.5px solid rgba(255, 255, 255, 0.24);
@@ -1897,7 +1995,7 @@ html, body {
   left: 50%;
   top: 50%;
   width: 1.5px;
-  height: 10px;
+  height: calc(10px * var(--touch-scale, 1));
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.28);
   transform: translate(-50%, -50%);
@@ -1908,14 +2006,14 @@ html, body {
   position: absolute;
   top: 50%;
   transform: translateY(-54%);
-  font-size: 16px;
+  font-size: calc(16px * var(--touch-scale, 1));
   font-weight: 300;
   color: rgba(255, 255, 255, 0.32);
   pointer-events: none;
 }
 
-.steer-chev-l { left: 12px; }
-.steer-chev-r { right: 12px; }
+.steer-chev-l { left: calc(12px * var(--touch-scale, 1)); }
+.steer-chev-r { right: calc(12px * var(--touch-scale, 1)); }
 
 .steer-fill {
   position: absolute;
@@ -1931,8 +2029,8 @@ html, body {
 .steer-knob {
   position: relative;
   z-index: 2;
-  width: 34px;
-  height: 34px;
+  width: calc(34px * var(--touch-scale, 1));
+  height: calc(34px * var(--touch-scale, 1));
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.20);
   border: 1.5px solid rgba(255, 255, 255, 0.68);
@@ -1956,14 +2054,14 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 10px;
+  gap: calc(10px * var(--touch-scale, 1));
   pointer-events: none;
 }
 
 .touch-pedals-row {
   display: flex;
   align-items: flex-end;
-  gap: 12px;
+  gap: calc(12px * var(--touch-scale, 1));
   pointer-events: none;
 }
 
@@ -1982,14 +2080,14 @@ html, body {
 }
 
 .pedal-svg {
-  width: 24px;
-  height: 24px;
+  width: calc(24px * var(--touch-scale, 1));
+  height: calc(24px * var(--touch-scale, 1));
   pointer-events: none;
 }
 
 .brake-circle {
-  width: 62px;
-  height: 62px;
+  width: calc(62px * var(--touch-scale, 1));
+  height: calc(62px * var(--touch-scale, 1));
 }
 
 .brake-circle.pressed {
@@ -2014,13 +2112,13 @@ html, body {
 }
 
 .gas-circle {
-  width: 72px;
-  height: 72px;
+  width: calc(72px * var(--touch-scale, 1));
+  height: calc(72px * var(--touch-scale, 1));
 }
 
 .gas-circle .pedal-svg {
-  width: 28px;
-  height: 28px;
+  width: calc(28px * var(--touch-scale, 1));
+  height: calc(28px * var(--touch-scale, 1));
   transition: transform 0.22s ease;
 }
 
@@ -2034,8 +2132,8 @@ html, body {
 
 /* In Auto-Gas mode, the outer right circle cleanly transforms into an instant Reverse (∨) pedal! */
 .gas-circle.auto-active {
-  width: 64px;
-  height: 64px;
+  width: calc(64px * var(--touch-scale, 1));
+  height: calc(64px * var(--touch-scale, 1));
   border-color: rgba(251, 191, 36, 0.34);
   color: rgba(253, 230, 138, 0.85);
 }
@@ -2069,9 +2167,9 @@ html, body {
 
 /* Contextual DRS Boost Ring — invisible until DRS >= 30%, fades smoothly in! */
 .boost-circle {
-  width: 48px;
-  height: 48px;
-  margin-right: 12px;
+  width: calc(48px * var(--touch-scale, 1));
+  height: calc(48px * var(--touch-scale, 1));
+  margin-right: calc(12px * var(--touch-scale, 1));
   opacity: 0;
   pointer-events: none;
   transform: scale(0.75);
@@ -2081,8 +2179,8 @@ html, body {
 }
 
 .boost-circle .pedal-svg {
-  width: 20px;
-  height: 20px;
+  width: calc(20px * var(--touch-scale, 1));
+  height: calc(20px * var(--touch-scale, 1));
 }
 
 .boost-circle.ready {
@@ -2320,25 +2418,27 @@ html, body {
   .brand-mark { height: 19px; }
   .menu-nav-btn { padding: 4px 12px; font-size: 11px; }
   .menu-panel { padding: 9px 11px; gap: 7px; border-radius: 14px; }
-  .btn-hero-primary, .btn-hero-secondary { padding: 8px 12px; border-radius: 12px; }
+  .btn-hero-primary, .btn-hero-secondary { padding: 6px 11px; border-radius: 12px; }
   .hero-kicker { display: none; }
-  .btn-title { font-size: 13.5px; }
+  .btn-title { font-size: 13px; }
   .btn-sub { font-size: 10px; }
   .track-picker { gap: 6px; }
-  .track-card { padding: 7px 9px; }
-  .quick-setup-bar { padding: 6px 11px; font-size: 10.5px; }
+  .track-card { padding: 6px 8px 6px 7px; gap: 7px; }
+  .track-svg-box { width: 54px; height: 38px; }
+  .quick-setup-bar { padding: 5px 11px; font-size: 10.5px; }
   .toggle-row { padding: 5px 8px; }
   .garage-panel { padding: 10px 12px; gap: 6px; }
   .garage-header h2 { font-size: 16px; }
   .garage-tab { padding: 6px 4px; font-size: 11px; }
   .stage-stats-card { padding: 6px 8px; gap: 3px; }
   .stat-row { font-size: 10px; }
-  .touch-steer-zone { width: 214px; height: 132px; padding: 0 0 10px 10px; }
-  .steer-rail { width: 166px; height: 42px; }
-  .steer-knob { width: 32px; height: 32px; }
-  .brake-circle { width: 58px; height: 58px; }
-  .gas-circle { width: 68px; height: 68px; }
-  .boost-circle { width: 44px; height: 44px; margin-right: 12px; }
+  .touch-steer-zone { width: min(48vw, calc(214px * var(--touch-scale, 1))); height: calc(132px * var(--touch-scale, 1)); padding: 0 0 10px 10px; }
+  .steer-rail { width: min(42vw, calc(166px * var(--touch-scale, 1))); height: calc(42px * var(--touch-scale, 1)); }
+  .steer-knob { width: calc(32px * var(--touch-scale, 1)); height: calc(32px * var(--touch-scale, 1)); }
+  .brake-circle { width: calc(58px * var(--touch-scale, 1)); height: calc(58px * var(--touch-scale, 1)); }
+  .gas-circle { width: calc(68px * var(--touch-scale, 1)); height: calc(68px * var(--touch-scale, 1)); }
+  .gas-circle.auto-active { width: calc(60px * var(--touch-scale, 1)); height: calc(60px * var(--touch-scale, 1)); }
+  .boost-circle { width: calc(44px * var(--touch-scale, 1)); height: calc(44px * var(--touch-scale, 1)); margin-right: calc(12px * var(--touch-scale, 1)); }
   .gauge-group { width: 72px; }
   .telemetry-bar { padding: 4px 11px; gap: 7px; }
   #minimap-canvas { width: 106px; height: 76px; }
@@ -2354,6 +2454,7 @@ html, body {
 .mode-switch-pills {
   display: inline-flex;
   gap: 2px;
+  flex-shrink: 0;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.10);
   border-radius: 999px;
@@ -2369,6 +2470,7 @@ html, body {
   font-weight: 700;
   padding: 4px 11px;
   border-radius: 999px;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
@@ -2970,8 +3072,9 @@ html, body {
   transform: rotate(0deg);
 }
 
-/* ==================== SOUND MIXER & STEERING SENSITIVITY CONTROLS ==================== */
+/* ==================== SOUND MIXER, STEERING & TOUCH BUTTON SIZE CONTROLS ==================== */
 .steer-sens-card,
+.touch-size-card,
 .sound-mixer-card {
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.11);
@@ -2980,6 +3083,73 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.touch-size-card .mixer-range {
+  accent-color: #a855f7;
+}
+
+.touch-size-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  min-height: 44px;
+  border-radius: 9px;
+  background: rgba(6, 10, 18, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.tsp-rail {
+  width: calc(64px * var(--preview-scale, 1));
+  height: calc(18px * var(--preview-scale, 1));
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: width 0.08s ease, height 0.08s ease;
+}
+
+.tsp-knob {
+  width: calc(13px * var(--preview-scale, 1));
+  height: calc(13px * var(--preview-scale, 1));
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+}
+
+.tsp-pedals {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: calc(6px * var(--preview-scale, 1));
+}
+
+.tsp-circle {
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  color: rgba(255, 255, 255, 0.82);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(10px * var(--preview-scale, 1));
+  font-weight: 800;
+  transition: width 0.08s ease, height 0.08s ease;
+}
+
+.tsp-brake {
+  width: calc(22px * var(--preview-scale, 1));
+  height: calc(22px * var(--preview-scale, 1));
+}
+
+.tsp-gas {
+  width: calc(26px * var(--preview-scale, 1));
+  height: calc(26px * var(--preview-scale, 1));
+  border-color: rgba(134, 239, 172, 0.55);
 }
 
 .sound-mixer-head,

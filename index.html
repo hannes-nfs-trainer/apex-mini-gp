@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=59">
+  <link rel="stylesheet" href="./css/style.css?v=60">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=59",
-        "./js/tracks.js": "./js/tracks.js?v=59",
-        "./js/physics.js": "./js/physics.js?v=59",
-        "./js/ai.js": "./js/ai.js?v=59",
-        "./js/ghost.js": "./js/ghost.js?v=59",
-        "./js/renderer.js": "./js/renderer.js?v=59",
-        "./js/audio.js": "./js/audio.js?v=59",
-        "./js/championship.js": "./js/championship.js?v=59",
-        "./js/ui.js": "./js/ui.js?v=59",
-        "./js/main.js": "./js/main.js?v=59"
+        "./js/config.js": "./js/config.js?v=60",
+        "./js/tracks.js": "./js/tracks.js?v=60",
+        "./js/physics.js": "./js/physics.js?v=60",
+        "./js/ai.js": "./js/ai.js?v=60",
+        "./js/ghost.js": "./js/ghost.js?v=60",
+        "./js/renderer.js": "./js/renderer.js?v=60",
+        "./js/audio.js": "./js/audio.js?v=60",
+        "./js/championship.js": "./js/championship.js?v=60",
+        "./js/ui.js": "./js/ui.js?v=60",
+        "./js/main.js": "./js/main.js?v=60"
       }
     }
   </script>
@@ -102,9 +102,9 @@
             </div>
             <div class="track-filters" id="track-filters">
               <button type="button" class="filter-pill active" data-filter="all">Alle</button>
-              <button type="button" class="filter-pill" data-filter="long">🔥 Lang</button>
-              <button type="button" class="filter-pill" data-filter="classic">F1-Kurse</button>
-              <button type="button" class="filter-pill" data-filter="branches">Abzweigungen</button>
+              <button type="button" class="filter-pill" data-filter="adventure">🌋 Abenteuer</button>
+              <button type="button" class="filter-pill" data-filter="classic">🏁 F1-Kurse</button>
+              <button type="button" class="filter-pill" data-filter="branches">🔀 Routen</button>
             </div>
           </div>
           <div class="track-picker" id="track-picker"></div>
@@ -161,6 +161,27 @@
                   <span>Sehr sanft (40%)</span>
                   <span>Standard</span>
                   <span>Direkt (130%)</span>
+                </div>
+              </div>
+
+              <div class="touch-size-card">
+                <div class="mixer-head-row">
+                  <span class="seg-label">📱 Handy-Button-Größe</span>
+                  <span class="mixer-pct" id="val-touch-size">100% · Normal</span>
+                </div>
+                <div class="seg-buttons seg-buttons-4" id="seg-touch-size">
+                  <button type="button" class="seg-btn" data-touchsize="80">S · 80%</button>
+                  <button type="button" class="seg-btn active" data-touchsize="100">M · 100%</button>
+                  <button type="button" class="seg-btn" data-touchsize="120">L · 120%</button>
+                  <button type="button" class="seg-btn" data-touchsize="140">XL · 140%</button>
+                </div>
+                <input type="range" id="slider-touch-size" class="mixer-range" min="70" max="145" step="5" value="100" aria-label="Handy-Button-Größe">
+                <div class="touch-size-preview" id="touch-size-preview" aria-hidden="true">
+                  <div class="tsp-rail"><span class="tsp-knob"></span></div>
+                  <div class="tsp-pedals">
+                    <span class="tsp-circle tsp-brake">—</span>
+                    <span class="tsp-circle tsp-gas">∧</span>
+                  </div>
                 </div>
               </div>
 
@@ -485,6 +506,11 @@
             <input type="range" id="pause-steer-sens" class="mixer-range" min="40" max="130" step="5" value="100">
             <span class="mixer-pct" id="val-pause-steer-sens">100%</span>
           </label>
+          <label class="mixer-row">
+            <span class="mixer-name">📱 Buttons</span>
+            <input type="range" id="pause-touch-size" class="mixer-range" min="70" max="145" step="5" value="100">
+            <span class="mixer-pct" id="val-pause-touch-size">100%</span>
+          </label>
         </div>
       </div>
 
@@ -805,6 +831,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=59"></script>
+  <script type="module" src="./js/main.js?v=60"></script>
 </body>
 </html>

@@ -46,6 +46,7 @@ export class UIController {
     this._ignoreGasPointerId = null;
     this.pitStopsEnabled = true;
     this.totalLaps = 10;
+    this._trackSvgCache = new Map();
     this.lastPlayerSpeed = 0;
     this.trackFilter = 'all';
     this.playMode = 'race'; // 'race' | 'timetrial'
@@ -112,6 +113,12 @@ export class UIController {
       valSteerSens: document.getElementById('val-steer-sens'),
       pauseSteerSens: document.getElementById('pause-steer-sens'),
       valPauseSteerSens: document.getElementById('val-pause-steer-sens'),
+      sliderTouchSize: document.getElementById('slider-touch-size'),
+      valTouchSize: document.getElementById('val-touch-size'),
+      pauseTouchSize: document.getElementById('pause-touch-size'),
+      valPauseTouchSize: document.getElementById('val-pause-touch-size'),
+      segTouchSize: Array.from(document.querySelectorAll('#seg-touch-size .seg-btn')),
+      touchSizePreview: document.getElementById('touch-size-preview'),
       soundSliders: {
         masterVolume: {
           menu: document.getElementById('slider-vol-master'),
@@ -553,6 +560,24 @@ export class UIController {
     };
     bindSteerSens(this.els.sliderSteerSens);
     bindSteerSens(this.els.pauseSteerSens);
+
+    // Mobile Touch Button Size sliders + S/M/L/XL presets (70%..145%, live-synced between Options & Pause!)
+    const bindTouchSize = (el) => {
+      if (!el) return;
+      el.addEventListener('input', (e) => {
+        const val = Math.max(70, Math.min(145, parseInt(e.target.value, 10) || 100));
+        this.cb.onSetSetting('touchButtonSize', val);
+      });
+    };
+    bindTouchSize(this.els.sliderTouchSize);
+    bindTouchSize(this.els.pauseTouchSize);
+    this.els.segTouchSize.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        const val = Math.max(70, Math.min(145, parseInt(btn.dataset.touchsize, 10) || 100));
+        this.cb.onSetSetting('touchButtonSize', val);
+      });
+    });
 
     // Granular Sound Mixer Sliders (both Options Menu & Pause Overlay stay live-synced!)
     Object.entries(this.els.soundSliders).forEach(([settingKey, refs]) => {
@@ -1024,7 +1049,8 @@ export class UIController {
     }
     if (this.els.touchSteerKnob) {
       const railW = this.els.touchSteerRail?.clientWidth || 168;
-      const travelPx = Math.max(48, (railW - 38) * 0.5);
+      const knobW = this.els.touchSteerKnob.offsetWidth || 34;
+      const travelPx = Math.max(36, (railW - knobW - 6) * 0.5);
       this.els.touchSteerKnob.style.transform = `translate3d(${(sv * travelPx).toFixed(1)}px, 0, 0)`;
     }
     if (this.els.touchSteerFill) {
@@ -1113,29 +1139,125 @@ export class UIController {
     this._renderTrackCards(saveData);
   }
 
+  _getTrackPreviewSvg(track) {
+    if (this._trackSvgCache.has(track.id)) {
+      return this._trackSvgCache.get(track.id);
+    }
+    const pts = track.controlPoints || [];
+    if (pts.length < 3) return '';
+
+    // Smooth closed Catmull-Rom loop for iconic track silhouette
+    const cr = (p0, p1, p2, p3, t) => {
+      const t2 = t * t;
+      const t3 = t2 * t;
+      return 0.5 * (
+        (2 * p1) +
+        (-p0 + p2) * t +
+        (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+        (-p0 + 3 * p1 - 3 * p2 + p3) * t3
+      );
+    };
+
+    const n = pts.length;
+    const stepsPerSeg = 4;
+    const loop = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[(i - 1 + n) % n];
+      const p1 = pts[i];
+      const p2 = pts[(i + 1) % n];
+      const p3 = pts[(i + 2) % n];
+      for (let s = 0; s < stepsPerSeg; s++) {
+        const t = s / stepsPerSeg;
+        loop.push([cr(p0[0], p1[0], p2[0], p3[0], t), cr(p0[1], p1[1], p2[1], p3[1], t)]);
+      }
+    }
+
+    // Build open Catmull-Rom curves for every alternate route / branch
+    const branchPolys = [];
+    if (Array.isArray(track.branches)) {
+      for (const br of track.branches) {
+        const iStart = ((Math.round((br.startU || 0) * loop.length) % loop.length) + loop.length) % loop.length;
+        const iEnd = ((Math.round((br.endU || 0) * loop.length) % loop.length) + loop.length) % loop.length;
+        const raw = [loop[iStart], ...(br.midPoints || []).map((p) => [p[0], p[1]]), loop[iEnd]];
+        const bPts = [];
+        for (let i = 0; i < raw.length - 1; i++) {
+          const p0 = raw[Math.max(0, i - 1)];
+          const p1 = raw[i];
+          const p2 = raw[i + 1];
+          const p3 = raw[Math.min(raw.length - 1, i + 2)];
+          for (let s = 0; s < 4; s++) {
+            const t = s / 4;
+            bPts.push([cr(p0[0], p1[0], p2[0], p3[0], t), cr(p0[1], p1[1], p2[1], p3[1], t)]);
+          }
+        }
+        bPts.push(raw[raw.length - 1]);
+        branchPolys.push({ pts: bPts, color: br.color || '#38bdf8' });
+      }
+    }
+
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    const expand = (p) => {
+      if (p[0] < minX) minX = p[0];
+      if (p[0] > maxX) maxX = p[0];
+      if (p[1] < minZ) minZ = p[1];
+      if (p[1] > maxZ) maxZ = p[1];
+    };
+    loop.forEach(expand);
+    branchPolys.forEach((b) => b.pts.forEach(expand));
+
+    const W = 68, H = 46, pad = 6;
+    const spanX = Math.max(1, maxX - minX);
+    const spanZ = Math.max(1, maxZ - minZ);
+    const scale = Math.min((W - pad * 2) / spanX, (H - pad * 2) / spanZ);
+    const ox = (W - spanX * scale) * 0.5 - minX * scale;
+    const oy = (H - spanZ * scale) * 0.5 - minZ * scale;
+    const toXY = (p) => `${(p[0] * scale + ox).toFixed(1)},${(p[1] * scale + oy).toFixed(1)}`;
+
+    const mainD = 'M' + loop.map(toXY).join('L') + 'Z';
+    const branchMarkup = branchPolys
+      .map((b) => `<path d="M${b.pts.map(toXY).join('L')}" fill="none" stroke="${b.color}" stroke-width="2.1" stroke-dasharray="3.2 2.2" stroke-linecap="round" stroke-linejoin="round"/>`)
+      .join('');
+
+    const sp = track.startPoint ? [track.startPoint[0], track.startPoint[1]] : loop[0];
+    const sx = (sp[0] * scale + ox).toFixed(1);
+    const sy = (sp[1] * scale + oy).toFixed(1);
+    const accent = track.accentColor || '#ff3b30';
+
+    const svg = `<svg class="track-mini-svg" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+      <path d="${mainD}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="4.8" stroke-linejoin="round"/>
+      <path d="${mainD}" fill="none" stroke="${accent}" stroke-width="2.2" stroke-linejoin="round"/>
+      ${branchMarkup}
+      <circle cx="${sx}" cy="${sy}" r="2.5" fill="#ffffff" stroke="#0b101b" stroke-width="1"/>
+    </svg>`;
+    this._trackSvgCache.set(track.id, svg);
+    return svg;
+  }
+
   _renderTrackCards(saveData) {
-    const isLongTrack = (t) => (t.sampleCount || 640) >= 820;
+    const adventureIds = new Set([
+      'stelvio', 'volcano_caldera', 'arctic_glacier',
+      'hyper_speedway', 'mt_fuji_touge', 'dubai_skybridge', 'grand_canyon_mega'
+    ]);
+    const splitShowcaseIds = new Set(['tokyo_garage', 'alps_split', 'tokyo_split', 'canyon_split']);
+    const isAdventure = (t) => adventureIds.has(t.id);
+    const isF1Classic = (t) => !adventureIds.has(t.id) && !splitShowcaseIds.has(t.id);
+    const hasBranches = (t) => Array.isArray(t.branches) && t.branches.length > 0;
+
     const totalCount = TRACK_DEFS.length;
-    const longCount = TRACK_DEFS.filter(isLongTrack).length;
-    const brTracksCount = TRACK_DEFS.filter((t) => Array.isArray(t.branches) && t.branches.length > 0).length;
-    const classicCount = totalCount - brTracksCount;
+    const advCount = TRACK_DEFS.filter(isAdventure).length;
+    const classicCount = TRACK_DEFS.filter(isF1Classic).length;
+    const brTracksCount = TRACK_DEFS.filter(hasBranches).length;
+
     this.els.trackFilters.forEach((pill) => {
       if (pill.dataset.filter === 'all') pill.textContent = `Alle (${totalCount})`;
-      else if (pill.dataset.filter === 'long') pill.textContent = `🔥 Lang (${longCount})`;
-      else if (pill.dataset.filter === 'branches') pill.textContent = `Routen (${brTracksCount})`;
-      else if (pill.dataset.filter === 'classic') pill.textContent = `F1-Kurse (${classicCount})`;
+      else if (pill.dataset.filter === 'adventure') pill.textContent = `🌋 Abenteuer (${advCount})`;
+      else if (pill.dataset.filter === 'classic') pill.textContent = `🏁 F1-Kurse (${classicCount})`;
+      else if (pill.dataset.filter === 'branches') pill.textContent = `🔀 Routen (${brTracksCount})`;
     });
 
     this.els.trackPicker.innerHTML = '';
-    const filtered = TRACK_DEFS.filter((t) => {
-      const hasBr = Array.isArray(t.branches) && t.branches.length > 0;
-      if (this.trackFilter === 'long') return isLongTrack(t);
-      if (this.trackFilter === 'branches') return hasBr;
-      if (this.trackFilter === 'classic') return !hasBr;
-      return true;
-    });
 
-    for (const t of filtered) {
+    const buildCard = (t) => {
       const best = saveData.bestLaps[t.id];
       const isNight = t.theme === 'night' || t.theme === 'garage' || t.theme === 'volcano';
       const isArctic = t.theme === 'arctic';
@@ -1147,23 +1269,39 @@ export class UIController {
       card.className = `track-card${isNight ? ' is-night' : ''}${isArctic ? ' is-arctic' : ''}${brCount > 0 ? ' has-branches' : ''}${isFlyMode ? ' is-flyover-mode' : ''}`;
       card.dataset.trackId = t.id;
       card.style.setProperty('--track-accent', t.accentColor);
-      const brIcon = brCount > 0 ? `<span class="track-branch-dot" title="Mehrere Routen">🔀</span>` : '';
+
+      const brBadge = brCount > 0
+        ? `<span class="track-chip chip-branch" title="${brCount} Abzweigung(en)">🔀 ${brCount === 1 ? '1 Cut' : `${brCount} Routen`}</span>`
+        : '';
+      const elevChip = t.elevBadge
+        ? `<span class="track-chip chip-elev">${t.elevBadge}</span>`
+        : '';
       const bestText = isFlyMode
-        ? '🎥 Kamerafahrt'
+        ? '🎥 Flug'
         : best
         ? formatTime(best)
         : (this.playMode === 'timetrial' ? 'Kein Ghost' : '—');
       const camQuickBtn = !isFlyMode
         ? `<button type="button" class="track-cam-btn" title="Strecken-Kamerafahrt ansehen" aria-label="Kamerafahrt ${t.name}">🎥</button>`
         : '';
+
+      // Show exact alternate-route names when browsing the "Routen" filter!
+      const subText = (this.trackFilter === 'branches' && brCount > 0)
+        ? t.branches.map((b) => b.label).join(' · ')
+        : t.tag;
+
       card.innerHTML = `
-        <div class="track-row-top">
-          <span class="track-name">${t.flag || ''} ${t.name}</span>
-          <span class="track-meta">${brIcon}${t.elevBadge || ''}${camQuickBtn}</span>
-        </div>
-        <div class="track-row-bot">
-          <span class="track-tag">${t.tag}</span>
-          <span class="track-best">${this.playMode === 'timetrial' && best ? '👻 ' : ''}${bestText}</span>
+        <div class="track-svg-box">${this._getTrackPreviewSvg(t)}</div>
+        <div class="track-info">
+          <div class="track-row-top">
+            <span class="track-name">${t.flag || ''} ${t.name}</span>
+            ${camQuickBtn}
+          </div>
+          <div class="track-tag">${subText}</div>
+          <div class="track-row-bot">
+            <span class="track-chips">${brBadge}${elevChip}</span>
+            <span class="track-best">${this.playMode === 'timetrial' && best ? '👻 ' : ''}${bestText}</span>
+          </div>
         </div>
       `;
       const camBtn = card.querySelector('.track-cam-btn');
@@ -1192,7 +1330,35 @@ export class UIController {
           activateCard();
         }
       });
-      this.els.trackPicker.appendChild(card);
+      return card;
+    };
+
+    if (this.trackFilter === 'all') {
+      const groups = [
+        { title: '🌋 Abenteuer- & Bergstrecken', tracks: TRACK_DEFS.filter(isAdventure) },
+        { title: '🏁 F1- & Welt-Rennstrecken', tracks: TRACK_DEFS.filter(isF1Classic) },
+        { title: '🔀 Multi-Routen & Drift-Kurse', tracks: TRACK_DEFS.filter((t) => splitShowcaseIds.has(t.id)) }
+      ];
+      for (const g of groups) {
+        if (!g.tracks.length) continue;
+        const hdr = document.createElement('div');
+        hdr.className = 'track-group-header';
+        hdr.innerHTML = `<span>${g.title}</span><span class="track-group-count">${g.tracks.length}</span>`;
+        this.els.trackPicker.appendChild(hdr);
+        for (const t of g.tracks) {
+          this.els.trackPicker.appendChild(buildCard(t));
+        }
+      }
+    } else {
+      const filtered = TRACK_DEFS.filter((t) => {
+        if (this.trackFilter === 'adventure') return isAdventure(t);
+        if (this.trackFilter === 'branches') return hasBranches(t);
+        if (this.trackFilter === 'classic') return isF1Classic(t);
+        return true;
+      });
+      for (const t of filtered) {
+        this.els.trackPicker.appendChild(buildCard(t));
+      }
     }
   }
 
@@ -1301,6 +1467,32 @@ export class UIController {
     }
     if (this.els.valPauseSteerSens) {
       this.els.valPauseSteerSens.textContent = `${steerSens}%`;
+    }
+
+    // Sync Mobile Touch Button Size (Options + Pause + Live CSS --touch-scale!)
+    const touchSize = Number.isFinite(settings.touchButtonSize)
+      ? Math.max(70, Math.min(145, Math.round(settings.touchButtonSize)))
+      : 100;
+    const touchScale = touchSize / 100;
+    document.documentElement.style.setProperty('--touch-scale', touchScale.toFixed(2));
+    if (this.els.sliderTouchSize && document.activeElement !== this.els.sliderTouchSize) {
+      this.els.sliderTouchSize.value = String(touchSize);
+    }
+    if (this.els.pauseTouchSize && document.activeElement !== this.els.pauseTouchSize) {
+      this.els.pauseTouchSize.value = String(touchSize);
+    }
+    const sizeTag = touchSize <= 85 ? 'Kompakt' : touchSize <= 108 ? 'Normal' : touchSize <= 128 ? 'Groß' : 'Sehr groß';
+    if (this.els.valTouchSize) {
+      this.els.valTouchSize.textContent = `${touchSize}% · ${sizeTag}`;
+    }
+    if (this.els.valPauseTouchSize) {
+      this.els.valPauseTouchSize.textContent = `${touchSize}%`;
+    }
+    this.els.segTouchSize.forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.touchsize) === touchSize);
+    });
+    if (this.els.touchSizePreview) {
+      this.els.touchSizePreview.style.setProperty('--preview-scale', touchScale.toFixed(2));
     }
 
     this.els.gaugeTiresWrap.classList.toggle('hidden', !settings.pitStopsEnabled);

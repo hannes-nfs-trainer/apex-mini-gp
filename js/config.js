@@ -464,6 +464,7 @@ export function loadSaveData() {
       pitStopsEnabled: true,
       autoGas: false,
       steerSensitivity: 100, // 40..130 (%) player steering multiplier on calm base
+      touchButtonSize: 100,  // 70..145 (%) mobile touch control scale
       soundEnabled: true,
       masterVolume: 85,      // 0..100 (%)
       musicVolume: 100,      // 0..100 (%)
@@ -478,6 +479,7 @@ export function loadSaveData() {
     const parsed = JSON.parse(raw);
     const mergedSettings = { ...defaults.settings, ...(parsed.settings || {}) };
     mergedSettings.steerSensitivity = clampInt(mergedSettings.steerSensitivity, 40, 130, 100);
+    mergedSettings.touchButtonSize = clampInt(mergedSettings.touchButtonSize, 70, 145, 100);
     mergedSettings.masterVolume = clampInt(mergedSettings.masterVolume, 0, 100, 85);
     mergedSettings.musicVolume = clampInt(mergedSettings.musicVolume, 0, 100, 100);
     mergedSettings.engineVolume = clampInt(mergedSettings.engineVolume, 0, 100, 100);
