@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=58">
+  <link rel="stylesheet" href="./css/style.css?v=59">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=58",
-        "./js/tracks.js": "./js/tracks.js?v=58",
-        "./js/physics.js": "./js/physics.js?v=58",
-        "./js/ai.js": "./js/ai.js?v=58",
-        "./js/ghost.js": "./js/ghost.js?v=58",
-        "./js/renderer.js": "./js/renderer.js?v=58",
-        "./js/audio.js": "./js/audio.js?v=58",
-        "./js/championship.js": "./js/championship.js?v=58",
-        "./js/ui.js": "./js/ui.js?v=58",
-        "./js/main.js": "./js/main.js?v=58"
+        "./js/config.js": "./js/config.js?v=59",
+        "./js/tracks.js": "./js/tracks.js?v=59",
+        "./js/physics.js": "./js/physics.js?v=59",
+        "./js/ai.js": "./js/ai.js?v=59",
+        "./js/ghost.js": "./js/ghost.js?v=59",
+        "./js/renderer.js": "./js/renderer.js?v=59",
+        "./js/audio.js": "./js/audio.js?v=59",
+        "./js/championship.js": "./js/championship.js?v=59",
+        "./js/ui.js": "./js/ui.js?v=59",
+        "./js/main.js": "./js/main.js?v=59"
       }
     }
   </script>
@@ -67,6 +67,7 @@
             <span class="trophy bronze">🥉 <b id="stat-bronze">0</b></span>
           </div>
           <button id="btn-install-app" class="btn btn-install hidden" type="button" title="Als Vollbild-App installieren">📲 App</button>
+          <button id="btn-menu-sound" class="btn btn-menu-sound" type="button" title="Sound-Einstellungen" aria-label="Sound-Einstellungen">🔊</button>
           <button id="btn-open-garage" class="btn btn-garage" type="button">🔧 Garage</button>
         </div>
       </header>
@@ -163,6 +164,15 @@
                 </div>
               </div>
 
+              <div class="controls-card">
+                <div class="settings-col-title">Steuerung &amp; Start</div>
+                <span><b>Quickstart:</b> Beim Ampel-Countdown Gas alle ~0,5s im Takt antippen (nicht halten!) → Grün = Launch Boost.</span>
+                <span><b>Mac:</b> WASD / Pfeile · <b>Leertaste</b> Boost (DRS) · <b>Shift</b> Drift · <b>P</b> Pause · <b>M</b> Ton</span>
+                <span><b>iPhone:</b> Links Analog-Lenkrad · Rechts Bremse &amp; Gas (hochziehen / beide = Drift) · ⚡ bei DRS</span>
+              </div>
+            </div>
+
+            <div class="settings-col">
               <div class="sound-mixer-card" id="sound-mixer-card">
                 <div class="sound-mixer-head">
                   <span class="settings-col-title" style="margin:0">🔊 Sound &amp; Audio</span>
@@ -202,10 +212,8 @@
                   </label>
                 </div>
               </div>
-            </div>
 
-            <div class="settings-col">
-              <div class="settings-col-title">Regeln &amp; Assistenz</div>
+              <div class="settings-col-title" style="margin-top:2px">Regeln &amp; Assistenz</div>
               <div class="toggle-list">
                 <button id="toggle-qualifying" class="toggle-row" type="button">
                   <div class="toggle-info">
@@ -246,13 +254,6 @@
                   </div>
                   <span class="toggle-pill" id="pill-autogas">AUS</span>
                 </button>
-              </div>
-
-              <div class="controls-card">
-                <div class="settings-col-title">Steuerung &amp; Start</div>
-                <span><b>Quickstart:</b> Beim Ampel-Countdown Gas alle ~0,5s im Takt antippen (nicht halten!) → Grün = Launch Boost.</span>
-                <span><b>Mac:</b> WASD / Pfeile · <b>Leertaste</b> Boost (DRS) · <b>Shift</b> Drift · <b>P</b> Pause · <b>M</b> Ton</span>
-                <span><b>iPhone:</b> Links Analog-Lenkrad · Rechts Bremse &amp; Gas (hochziehen / beide = Drift) · ⚡ bei DRS</span>
               </div>
             </div>
           </div>
@@ -736,6 +737,53 @@
     </div>
   </div>
 
+  <!-- Quick Sound Mixer Modal (accessible directly from Main Menu header) -->
+  <div id="sound-modal-overlay" class="overlay modal-overlay hidden">
+    <div class="modal-card compact-modal sound-modal-card">
+      <div class="sound-mixer-head">
+        <h2 style="margin:0;font-size:17px">🔊 Sound</h2>
+        <div class="sound-mixer-head-actions">
+          <button id="btn-modal-sound-reset" class="sound-reset-btn" type="button" title="Sound auf Standard zurücksetzen">↺ Standard</button>
+          <button id="btn-modal-sound-toggle" class="sound-master-toggle active" type="button" aria-label="Ton an oder aus">
+            <span class="toggle-pill" id="pill-modal-sound">AN</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="mixer-sliders" id="modal-mixer-sliders">
+        <label class="mixer-row">
+          <span class="mixer-name">🔊 Gesamt</span>
+          <input type="range" id="modal-vol-master" class="mixer-range" min="0" max="100" step="5" value="85">
+          <span class="mixer-pct" id="val-modal-master">85%</span>
+        </label>
+        <label class="mixer-row">
+          <span class="mixer-name">🎵 Musik</span>
+          <input type="range" id="modal-vol-music" class="mixer-range" min="0" max="100" step="5" value="100">
+          <span class="mixer-pct" id="val-modal-music">100%</span>
+        </label>
+        <label class="mixer-row">
+          <span class="mixer-name">🏎️ Motor &amp; Gas</span>
+          <input type="range" id="modal-vol-engine" class="mixer-range" min="0" max="100" step="5" value="100">
+          <span class="mixer-pct" id="val-modal-engine">100%</span>
+        </label>
+        <label class="mixer-row">
+          <span class="mixer-name">🛞 Reifen &amp; Drift</span>
+          <input type="range" id="modal-vol-tires" class="mixer-range" min="0" max="100" step="5" value="100">
+          <span class="mixer-pct" id="val-modal-tires">100%</span>
+        </label>
+        <label class="mixer-row">
+          <span class="mixer-name">⚡ Effekte &amp; Funk</span>
+          <input type="range" id="modal-vol-sfx" class="mixer-range" min="0" max="100" step="5" value="100">
+          <span class="mixer-pct" id="val-modal-sfx">100%</span>
+        </label>
+      </div>
+
+      <div class="modal-actions">
+        <button id="btn-sound-modal-close" class="btn btn-primary" type="button">Fertig</button>
+      </div>
+    </div>
+  </div>
+
   <!-- PWA Install Guide Overlay (iPhone / Standalone Web App) -->
   <div id="install-overlay" class="overlay modal-overlay hidden">
     <div class="modal-card install-card">
@@ -757,6 +805,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=58"></script>
+  <script type="module" src="./js/main.js?v=59"></script>
 </body>
 </html>

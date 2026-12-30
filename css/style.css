@@ -254,6 +254,35 @@ html, body {
   border-color: rgba(56, 189, 248, 0.72);
 }
 
+.btn-menu-sound {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f8fafc;
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 13px;
+  line-height: 1.1;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+}
+
+.btn-menu-sound:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+.btn-menu-sound.muted {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.42);
+  color: #fca5a5;
+}
+
+.sound-modal-card {
+  width: min(370px, 94vw);
+  gap: 12px;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
 .install-card {
   width: min(410px, 100%);
   gap: 14px;

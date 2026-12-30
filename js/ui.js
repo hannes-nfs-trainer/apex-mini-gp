@@ -83,6 +83,13 @@ export class UIController {
       btnInstallApp: document.getElementById('btn-install-app'),
       installOverlay: document.getElementById('install-overlay'),
       btnInstallClose: document.getElementById('btn-install-close'),
+      btnMenuSound: document.getElementById('btn-menu-sound'),
+      soundModalOverlay: document.getElementById('sound-modal-overlay'),
+      btnSoundModalClose: document.getElementById('btn-sound-modal-close'),
+      btnModalSoundToggle: document.getElementById('btn-modal-sound-toggle'),
+      pillModalSound: document.getElementById('pill-modal-sound'),
+      btnModalSoundReset: document.getElementById('btn-modal-sound-reset'),
+      modalMixerSliders: document.getElementById('modal-mixer-sliders'),
       btnOpenGarage: document.getElementById('btn-open-garage'),
       statGold: document.getElementById('stat-gold'),
       statSilver: document.getElementById('stat-silver'),
@@ -111,6 +118,8 @@ export class UIController {
           menuVal: document.getElementById('val-vol-master'),
           pause: document.getElementById('pause-vol-master'),
           pauseVal: document.getElementById('val-pause-master'),
+          modal: document.getElementById('modal-vol-master'),
+          modalVal: document.getElementById('val-modal-master'),
           preview: 'master'
         },
         musicVolume: {
@@ -118,6 +127,8 @@ export class UIController {
           menuVal: document.getElementById('val-vol-music'),
           pause: document.getElementById('pause-vol-music'),
           pauseVal: document.getElementById('val-pause-music'),
+          modal: document.getElementById('modal-vol-music'),
+          modalVal: document.getElementById('val-modal-music'),
           preview: null
         },
         engineVolume: {
@@ -125,6 +136,8 @@ export class UIController {
           menuVal: document.getElementById('val-vol-engine'),
           pause: document.getElementById('pause-vol-engine'),
           pauseVal: document.getElementById('val-pause-engine'),
+          modal: document.getElementById('modal-vol-engine'),
+          modalVal: document.getElementById('val-modal-engine'),
           preview: 'engine'
         },
         tiresVolume: {
@@ -132,6 +145,8 @@ export class UIController {
           menuVal: document.getElementById('val-vol-tires'),
           pause: document.getElementById('pause-vol-tires'),
           pauseVal: document.getElementById('val-pause-tires'),
+          modal: document.getElementById('modal-vol-tires'),
+          modalVal: document.getElementById('val-modal-tires'),
           preview: 'tires'
         },
         sfxVolume: {
@@ -139,6 +154,8 @@ export class UIController {
           menuVal: document.getElementById('val-vol-sfx'),
           pause: document.getElementById('pause-vol-sfx'),
           pauseVal: document.getElementById('val-pause-sfx'),
+          modal: document.getElementById('modal-vol-sfx'),
+          modalVal: document.getElementById('val-modal-sfx'),
           preview: 'sfx'
         }
       },
@@ -488,10 +505,41 @@ export class UIController {
       });
     }
 
+    if (this.els.btnModalSoundToggle) {
+      this.els.btnModalSoundToggle.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        this.cb.onToggleSetting('soundEnabled');
+      });
+    }
+
     if (this.els.btnSoundReset) {
       this.els.btnSoundReset.addEventListener('click', () => {
         this.cb.onUnlockAudio();
         if (this.cb.onResetSoundSettings) this.cb.onResetSoundSettings();
+      });
+    }
+
+    if (this.els.btnModalSoundReset) {
+      this.els.btnModalSoundReset.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onResetSoundSettings) this.cb.onResetSoundSettings();
+      });
+    }
+
+    if (this.els.btnMenuSound && this.els.soundModalOverlay) {
+      this.els.btnMenuSound.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        this.els.soundModalOverlay.classList.remove('hidden');
+      });
+      if (this.els.btnSoundModalClose) {
+        this.els.btnSoundModalClose.addEventListener('click', () => {
+          this.els.soundModalOverlay.classList.add('hidden');
+        });
+      }
+      this.els.soundModalOverlay.addEventListener('click', (e) => {
+        if (e.target === this.els.soundModalOverlay) {
+          this.els.soundModalOverlay.classList.add('hidden');
+        }
       });
     }
 
@@ -524,6 +572,7 @@ export class UIController {
       };
       bindSlider(refs.menu);
       bindSlider(refs.pause);
+      bindSlider(refs.modal);
     });
 
     this.els.btnHudMute.addEventListener('click', () => {
@@ -884,6 +933,12 @@ export class UIController {
           this.keyState.drift = down;
           break;
         case 'Escape':
+          if (down && !e.repeat && this.els.soundModalOverlay && !this.els.soundModalOverlay.classList.contains('hidden')) {
+            this.els.soundModalOverlay.classList.add('hidden');
+            return;
+          }
+          if (down && !e.repeat) this.cb.onTogglePause();
+          return;
         case 'KeyP':
           if (down && !e.repeat) this.cb.onTogglePause();
           return;
@@ -1181,6 +1236,7 @@ export class UIController {
     }
 
     const soundOn = settings.soundEnabled !== false;
+    const masterZero = Number.isFinite(settings.masterVolume) && settings.masterVolume <= 0;
     this.els.toggleSound.classList.toggle('active', soundOn);
     this.els.pillSound.textContent = soundOn ? 'AN' : 'AUS';
     if (this.els.btnPauseSoundToggle) {
@@ -1189,15 +1245,29 @@ export class UIController {
     if (this.els.pillPauseSound) {
       this.els.pillPauseSound.textContent = soundOn ? 'AN' : 'AUS';
     }
+    if (this.els.btnModalSoundToggle) {
+      this.els.btnModalSoundToggle.classList.toggle('active', soundOn);
+    }
+    if (this.els.pillModalSound) {
+      this.els.pillModalSound.textContent = soundOn ? 'AN' : 'AUS';
+    }
+    if (this.els.btnMenuSound) {
+      const effectivelyMuted = !soundOn || masterZero;
+      this.els.btnMenuSound.textContent = effectivelyMuted ? '🔇' : '🔊';
+      this.els.btnMenuSound.classList.toggle('muted', effectivelyMuted);
+    }
     if (this.els.menuMixerSliders) {
       this.els.menuMixerSliders.classList.toggle('muted', !soundOn);
     }
     if (this.els.pauseMixerSliders) {
       this.els.pauseMixerSliders.classList.toggle('muted', !soundOn);
     }
+    if (this.els.modalMixerSliders) {
+      this.els.modalMixerSliders.classList.toggle('muted', !soundOn);
+    }
     this.els.btnHudMute.textContent = soundOn ? '🔊' : '🔇';
 
-    // Sync Sound Mixer Sliders (Options + Pause)
+    // Sync Sound Mixer Sliders (Options + Pause + Main Menu Modal)
     const volDefaults = {
       masterVolume: 85,
       musicVolume: 100,
@@ -1211,6 +1281,8 @@ export class UIController {
       if (refs.menuVal) refs.menuVal.textContent = `${val}%`;
       if (refs.pause && document.activeElement !== refs.pause) refs.pause.value = String(val);
       if (refs.pauseVal) refs.pauseVal.textContent = `${val}%`;
+      if (refs.modal && document.activeElement !== refs.modal) refs.modal.value = String(val);
+      if (refs.modalVal) refs.modalVal.textContent = `${val}%`;
     });
 
     // Sync Steering Sensitivity Sliders (Options + Pause)
@@ -1428,6 +1500,9 @@ export class UIController {
     this.els.podiumOverlay.classList.toggle('hidden', screen !== 'podium');
     if (this.els.flyoverOverlay) {
       this.els.flyoverOverlay.classList.toggle('hidden', screen !== 'flyover');
+    }
+    if (this.els.soundModalOverlay) {
+      this.els.soundModalOverlay.classList.add('hidden');
     }
     if (screen !== 'race') {
       this.els.pitRingOverlay.classList.add('hidden');
