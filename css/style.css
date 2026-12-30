@@ -283,6 +283,186 @@ html, body {
   touch-action: pan-y;
 }
 
+/* Pre-Race Track Map Preview Modal */
+.track-preview-card {
+  width: min(680px, 95vw);
+  padding: 16px 18px;
+  gap: 12px;
+}
+
+.tp-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 16px;
+  align-items: stretch;
+}
+
+.tp-map-col {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.tp-map-stage {
+  flex: 1;
+  min-height: 170px;
+  border-radius: 12px;
+  background: rgba(6, 10, 19, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  overflow: hidden;
+}
+
+.tp-map-svg {
+  width: 100%;
+  height: 100%;
+  max-height: 220px;
+  display: block;
+}
+
+.tp-map-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.tp-map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.tp-leg-line,
+.tp-leg-branch,
+.tp-leg-start {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.tp-leg-line {
+  width: 14px;
+  height: 3.5px;
+  border-radius: 99px;
+  background: #e2e8f0;
+}
+
+.tp-leg-branch {
+  width: 14px;
+  height: 2px;
+  border-top: 2px dashed rgba(226, 232, 240, 0.72);
+}
+
+.tp-leg-start {
+  width: 5px;
+  height: 10px;
+  border-radius: 1px;
+  background: #ffffff;
+  border: 1px solid #0b1220;
+}
+
+.tp-info-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tp-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tp-head h2 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.15;
+}
+
+.tp-sub {
+  margin: 0;
+  font-size: 11.5px;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.tp-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.tp-stat-box {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tp-stat-label {
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.7px;
+  color: #64748b;
+}
+
+.tp-stat-val {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tp-stat-gold {
+  color: #fbbf24;
+  font-variant-numeric: tabular-nums;
+}
+
+.tp-actions {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 620px) {
+  .tp-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
+@media (max-height: 410px) {
+  .track-preview-card {
+    padding: 11px 14px;
+    width: min(650px, 94vw);
+  }
+  .tp-grid { gap: 12px; }
+  .tp-map-stage { min-height: 140px; padding: 4px; }
+  .tp-map-svg { max-height: 175px; }
+  .tp-head h2 { font-size: 16px; }
+  .tp-sub { font-size: 10.5px; }
+  .tp-stat-box { padding: 5px 7px; }
+  .tp-stat-val { font-size: 11px; }
+  .tp-info-col { gap: 7px; }
+}
+
 .install-card {
   width: min(410px, 100%);
   gap: 14px;

@@ -573,9 +573,9 @@ export class GameRenderer {
     );
     group.add(new THREE.Mesh(roadGeo, asphaltMat));
 
-    // 4b. Multi-Route Branching Roads ("Abzweigungen") with Y-junctions, glowing fork arrows & open walls!
+    // 4b. Multi-Route Branching Roads ("Abzweigungen") — natural narrower, twistier side roads (no neon color marking!)
     if (track.branches && track.branches.length > 0) {
-      this._buildBranchRoutes(group, track, env, skirtMat, curbMat);
+      this._buildBranchRoutes(group, track, env, skirtMat, curbMat, asphaltMat);
     }
 
     // 5. Real Formula 1 Pit Lane with 8 Individual Team Pit Boxes, Garages & Animated Pit Crews!
@@ -2949,22 +2949,27 @@ export class GameRenderer {
     }
   }
 
-  _buildBranchRoutes(group, track, env, skirtMat, curbMat) {
+  _buildBranchRoutes(group, track, env, skirtMat, curbMat, asphaltMat) {
     const isNight = track.theme === 'night' || track.theme === 'garage';
     const isStreet = track.theme === 'harbor' || isNight;
     const wallH = isStreet ? 1.5 : 1.2;
     const brSkirtDepth = track.theme === 'garage' ? 24 : 9;
 
-    for (const br of track.branches) {
-      // Distinctive asphalt with branch-colored glowing edge stripes so the fork pops immediately!
-      const brAsphaltTex = createAsphaltTexture(env.asphaltColor, false, br.color);
-      this.trackResources.textures.push(brAsphaltTex);
-      const brAsphaltMat = new THREE.MeshPhongMaterial({ map: brAsphaltTex, specular: 0x000000, shininess: 18 });
-      if (this.roadAsphaltMats) this.roadAsphaltMats.push(brAsphaltMat);
+    // Neutral natural guardrail matching authentic side roads (zero neon branch coloring!)
+    const wallTex = createCurbTexture('#475569', '#cbd5e1');
+    this.trackResources.textures.push(wallTex);
+    const wallMat = new THREE.MeshLambertMaterial({
+      map: wallTex,
+      side: THREE.DoubleSide
+    });
+    const bollardBaseMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+    const bollardCapMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
 
+    for (const br of track.branches) {
+      // Natural road asphalt matching the main circuit (no colored stripes or glowing arrows!)
       // Render 8mm beneath main asphalt (0.042 vs 0.05) at coplanar Y-junction mouths -> ZERO z-fighting flicker!
       const brRoadGeo = createRibbonGeometry(br.samples, false, -br.halfWidth, br.halfWidth, 0.042, 14);
-      group.add(new THREE.Mesh(brRoadGeo, brAsphaltMat));
+      group.add(new THREE.Mesh(brRoadGeo, asphaltMat));
 
       // Curbs only where separated from main track asphalt (so NO curb cuts across the Y-junction!)
       const leftCurb = createBranchFilteredRibbonGeometry(
@@ -2983,40 +2988,13 @@ export class GameRenderer {
       if (bSkirtL) group.add(new THREE.Mesh(bSkirtL, skirtMat));
       if (bSkirtR) group.add(new THREE.Mesh(bSkirtR, skirtMat));
 
-      // Solid 3-sided, non-folding, grounded branch guardrails (open at fork & merge mouths!)
-      const wallTex = createCurbTexture(br.color, '#f8fafc');
-      this.trackResources.textures.push(wallTex);
-      const wallMat = new THREE.MeshLambertMaterial({
-        map: wallTex,
-        side: THREE.DoubleSide,
-        emissive: isNight ? 0x102845 : 0x000000
-      });
+      // Solid 3-sided, non-folding, grounded natural guardrails (open at fork & merge mouths!)
       for (const side of [-1, 1]) {
         const wGeo = createBranchWallGeometry(track, br, side, wallH, 0.88);
         if (wGeo) group.add(new THREE.Mesh(wGeo, wallMat));
       }
 
-      // Pulsing Glowing Directional Fork Chevrons leading cleanly into the Abzweigung!
-      const arrowTex = createChevronTexture(br.color);
-      this.trackResources.textures.push(arrowTex);
-      const arrowIdxList = [2, 5, 8, 12, 16];
-      for (const aIdx of arrowIdxList) {
-        const pt = br.samples[Math.min(br.samples.length - 1, aIdx)];
-        const aMat = new THREE.MeshBasicMaterial({
-          map: arrowTex,
-          transparent: true,
-          opacity: 0.92,
-          depthWrite: false
-        });
-        this.pitArrowMaterials.push(aMat);
-        const plane = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6), aMat);
-        plane.rotation.x = -Math.PI / 2;
-        plane.rotation.z = Math.atan2(-pt.tz, pt.tx);
-        plane.position.set(pt.x, (pt.y || 0) + 0.068, pt.z);
-        group.add(plane);
-      }
-
-      // Low bright chevron splitter marker at the island tip between Route A & Route B (zero occlusion!)
+      // Subtle natural concrete divider bollard at the fork island tip (no neon color!)
       if (br.forkNoseSample) {
         const ns = br.forkNoseSample;
         const noseSide = -(br.side || -1);
@@ -3026,11 +3004,11 @@ export class GameRenderer {
         const marker = new THREE.Group();
         marker.position.set(nx, ny, nz);
         marker.rotation.y = Math.atan2(ns.tx, ns.tz);
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.05, 1.15, 8), new THREE.MeshLambertMaterial({ color: 0x1e2430 }));
-        base.position.y = 0.58;
-        const glowCap = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.42, 8), new THREE.MeshBasicMaterial({ color: br.color }));
-        glowCap.position.y = 1.32;
-        marker.add(base, glowCap);
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.96, 1.05, 8), bollardBaseMat);
+        base.position.y = 0.52;
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.84, 0.34, 8), bollardCapMat);
+        cap.position.y = 1.22;
+        marker.add(base, cap);
         group.add(marker);
       }
     }

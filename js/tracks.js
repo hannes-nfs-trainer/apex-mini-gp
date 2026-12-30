@@ -647,18 +647,19 @@ export const TRACK_DEFS = [
     branches: [
       {
         id: 'lava_bridge',
-        label: '🔥 KRATER-BRÜCKE',
-        color: '#fb923c',
-        halfWidth: 6.4,
-        curbWidth: 1.0,
-        wallOffset: 9.8,
+        label: '🔥 KRATER-SERPENTINEN',
+        color: '#94a3b8',
+        halfWidth: 6.1,
+        curbWidth: 0.95,
+        wallOffset: 9.2,
         startU: 0.41,
         endU: 0.63,
         side: 1,
         midPoints: [
-          [42, -322, 31],
-          [-68, -334, 29],
-          [-182, -320, 26]
+          [66, -342, 31],
+          [-20, -296, 29.5],
+          [-110, -350, 28],
+          [-194, -324, 26]
         ]
       }
     ],
@@ -805,18 +806,19 @@ export const TRACK_DEFS = [
     branches: [
       {
         id: 'infield_cut',
-        label: '⚡ STADION-BLITZ',
-        color: '#facc15',
-        halfWidth: 6.4,
-        curbWidth: 1.0,
-        wallOffset: 9.8,
+        label: '⚡ STADION-SCHIKANE',
+        color: '#94a3b8',
+        halfWidth: 6.1,
+        curbWidth: 0.95,
+        wallOffset: 9.2,
         startU: 0.50,
         endU: 0.66,
         side: 1,
         midPoints: [
-          [88, -142, 0],
-          [122, -84, 0],
-          [74, -30, 0]
+          [92, -142, 0],
+          [154, -110, 0],
+          [82, -88, 0],
+          [116, -48, 0]
         ]
       }
     ],
@@ -961,18 +963,19 @@ export const TRACK_DEFS = [
     branches: [
       {
         id: 'sky_express',
-        label: '🌃 SKY-EXPRESS',
-        color: '#22d3ee',
-        halfWidth: 6.4,
-        curbWidth: 1.0,
-        wallOffset: 9.8,
-        startU: 0.28,
-        endU: 0.44,
+        label: '🌃 HAFEN-SCHIKANE',
+        color: '#94a3b8',
+        halfWidth: 6.1,
+        curbWidth: 0.95,
+        wallOffset: 9.2,
+        startU: 0.25,
+        endU: 0.46,
         side: -1,
         midPoints: [
-          [328, -112, 23],
-          [246, -192, 22],
-          [158, -250, 21]
+          [320, -64, 22],
+          [268, -134, 21.5],
+          [184, -158, 21],
+          [128, -238, 20.5]
         ]
       }
     ],
@@ -1047,18 +1050,19 @@ export const TRACK_DEFS = [
     branches: [
       {
         id: 'mesa_ridge',
-        label: '🏜️ MESA-GRAT',
-        color: '#f59e0b',
-        halfWidth: 6.6,
-        curbWidth: 1.05,
-        wallOffset: 10.6,
+        label: '🏜️ MESA-SERPENTINEN',
+        color: '#94a3b8',
+        halfWidth: 6.2,
+        curbWidth: 1.0,
+        wallOffset: 9.6,
         startU: 0.39,
         endU: 0.61,
         side: 1,
         midPoints: [
-          [48, -328, 25],
-          [-68, -338, 24],
-          [-188, -322, 21]
+          [82, -346, 25],
+          [-12, -290, 23],
+          [-108, -358, 20],
+          [-202, -324, 15.5]
         ]
       }
     ],
@@ -1520,17 +1524,17 @@ export const TRACK_DEFS = [
       {
         id: 'spiral_express',
         label: '🌀 SPIRAL-RAMPE',
-        color: '#facc15',
-        halfWidth: 6.2,
-        curbWidth: 1.0,
-        wallOffset: 9.0,
+        color: '#94a3b8',
+        halfWidth: 6.0,
+        curbWidth: 0.95,
+        wallOffset: 8.8,
         startU: 0.45,
         endU: 0.74,
         side: -1,
         midPoints: [
-          [26, -106, 22.0],
-          [-62, -80, 17.8],
-          [-138, -60, 13.8]
+          [32, -104, 21.8],
+          [-44, -68, 17.5],
+          [-128, -82, 14.0]
         ]
       }
     ],
@@ -1595,7 +1599,7 @@ export const TRACK_DEFS = [
       {
         id: 'gipfel_pass',
         label: '⛰️ GIPFEL-CUT',
-        color: '#38bdf8',
+        color: '#94a3b8',
         halfWidth: 6.3,
         curbWidth: 1.15,
         wallOffset: 11.5,
@@ -1611,7 +1615,7 @@ export const TRACK_DEFS = [
       {
         id: 'ufer_route',
         label: '🌊 UFER-CUT',
-        color: '#facc15',
+        color: '#94a3b8',
         halfWidth: 6.5,
         curbWidth: 1.15,
         wallOffset: 11.8,
@@ -1649,7 +1653,7 @@ export const TRACK_DEFS = [
     country: 'Japan',
     name: 'Neo-Tokyo Split',
     shortName: 'NEO-TOKYO',
-    tag: '2 Abzweigungen · Neon-Abkürzungen bei Nacht',
+    tag: '2 Abzweigungen · Enge Stadt-Abkürzungen bei Nacht',
     elevBadge: '🌙 NACHT',
     accentColor: '#c084fc',
     theme: 'night',
@@ -1686,7 +1690,7 @@ export const TRACK_DEFS = [
       {
         id: 'shibuya_cut',
         label: '🌃 EXPRESS-CUT',
-        color: '#38bdf8',
+        color: '#94a3b8',
         halfWidth: 5.9,
         curbWidth: 1.05,
         wallOffset: 8.6,
@@ -1702,7 +1706,7 @@ export const TRACK_DEFS = [
       {
         id: 'bay_bypass',
         label: '⚡ BAY-CUT',
-        color: '#f472b6',
+        color: '#94a3b8',
         halfWidth: 6.0,
         curbWidth: 1.05,
         wallOffset: 8.8,
@@ -1776,7 +1780,7 @@ export const TRACK_DEFS = [
       {
         id: 'mesa_canyon',
         label: '🏜️ MESA-PASS',
-        color: '#38bdf8',
+        color: '#94a3b8',
         halfWidth: 6.5,
         curbWidth: 1.2,
         wallOffset: 12.2,
@@ -1792,7 +1796,7 @@ export const TRACK_DEFS = [
       {
         id: 'dune_bypass',
         label: '⚡ DÜNEN-CUT',
-        color: '#facc15',
+        color: '#94a3b8',
         halfWidth: 6.7,
         curbWidth: 1.2,
         wallOffset: 12.5,
@@ -2050,18 +2054,19 @@ export const TRACK_DEFS = [
     branches: [
       {
         id: 'endurance_cut',
-        label: '🏜️ OASEN-CUT',
-        color: '#38bdf8',
-        halfWidth: 6.8,
-        curbWidth: 1.25,
-        wallOffset: 13.0,
+        label: '🏜️ OASEN-ESSES',
+        color: '#94a3b8',
+        halfWidth: 6.2,
+        curbWidth: 1.05,
+        wallOffset: 10.0,
         startU: 0.20,
         endU: 0.55,
         side: -1,
         midPoints: [
-          [212, -10, 12.2],
-          [116, -42, 6.2],
-          [6, -68, 0.5]
+          [216, -6, 11.4],
+          [146, -4, 7.6],
+          [84, -58, 3.8],
+          [14, -44, 0.2]
         ]
       }
     ],
@@ -2383,8 +2388,8 @@ export function buildTrack(trackId) {
 function buildTrackBranches(track, branchDefs) {
   const built = [];
   for (const bdRaw of branchDefs) {
-    // Slightly widen branches too (+1.2u halfWidth) with clean uniform wall margin (+2.2u past curb)
-    const brHalfWidth = bdRaw.halfWidth + 1.2;
+    // Keep alternate shortcut roads noticeably narrower & more technical than the wide main GP line
+    const brHalfWidth = bdRaw.halfWidth + 0.35;
     const brCurb = bdRaw.curbWidth || 1.0;
     const bd = {
       ...bdRaw,

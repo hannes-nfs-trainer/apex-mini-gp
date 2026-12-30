@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=61">
+  <link rel="stylesheet" href="./css/style.css?v=62">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=61",
-        "./js/tracks.js": "./js/tracks.js?v=61",
-        "./js/physics.js": "./js/physics.js?v=61",
-        "./js/ai.js": "./js/ai.js?v=61",
-        "./js/ghost.js": "./js/ghost.js?v=61",
-        "./js/renderer.js": "./js/renderer.js?v=61",
-        "./js/audio.js": "./js/audio.js?v=61",
-        "./js/championship.js": "./js/championship.js?v=61",
-        "./js/ui.js": "./js/ui.js?v=61",
-        "./js/main.js": "./js/main.js?v=61"
+        "./js/config.js": "./js/config.js?v=62",
+        "./js/tracks.js": "./js/tracks.js?v=62",
+        "./js/physics.js": "./js/physics.js?v=62",
+        "./js/ai.js": "./js/ai.js?v=62",
+        "./js/ghost.js": "./js/ghost.js?v=62",
+        "./js/renderer.js": "./js/renderer.js?v=62",
+        "./js/audio.js": "./js/audio.js?v=62",
+        "./js/championship.js": "./js/championship.js?v=62",
+        "./js/ui.js": "./js/ui.js?v=62",
+        "./js/main.js": "./js/main.js?v=62"
       }
     }
   </script>
@@ -762,6 +762,51 @@
     </div>
   </div>
 
+  <!-- Pre-Race Track Map Preview Modal (confirm track before starting!) -->
+  <div id="track-preview-overlay" class="overlay modal-overlay hidden">
+    <div class="modal-card track-preview-card">
+      <div class="tp-grid">
+        <div class="tp-map-col">
+          <div class="tp-map-stage" id="tp-map-stage"></div>
+          <div class="tp-map-legend" id="tp-map-legend">
+            <span><i class="tp-leg-line"></i> Hauptstrecke</span>
+            <span id="tp-leg-branch" class="hidden"><i class="tp-leg-branch"></i> Kurvige Abkürzung</span>
+            <span><i class="tp-leg-start"></i> Start/Ziel</span>
+          </div>
+        </div>
+        <div class="tp-info-col">
+          <div class="tp-head">
+            <span class="results-kicker" id="tp-kicker">EINZELRENNEN · STRECKEN-KARTE</span>
+            <h2 id="tp-title">🇮🇹 Stilfser Joch</h2>
+            <p class="tp-sub" id="tp-sub">2 Gipfel · Schluchtbrücke · Felstunnel</p>
+          </div>
+          <div class="tp-stats">
+            <div class="tp-stat-box">
+              <span class="tp-stat-label">Länge</span>
+              <b class="tp-stat-val" id="tp-stat-len">2,40 km</b>
+            </div>
+            <div class="tp-stat-box">
+              <span class="tp-stat-label">Profil</span>
+              <b class="tp-stat-val" id="tp-stat-elev">↕ 48 m</b>
+            </div>
+            <div class="tp-stat-box">
+              <span class="tp-stat-label">Streckenführung</span>
+              <b class="tp-stat-val" id="tp-stat-routes">Rundkurs</b>
+            </div>
+            <div class="tp-stat-box">
+              <span class="tp-stat-label">Bestzeit</span>
+              <b class="tp-stat-val tp-stat-gold" id="tp-stat-best">—</b>
+            </div>
+          </div>
+          <div class="tp-actions">
+            <button id="btn-tp-cancel" class="btn btn-ghost" type="button">← Zurück</button>
+            <button id="btn-tp-start" class="btn btn-primary" type="button">🏁 Rennen starten</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Quick Sound Mixer Modal (accessible directly from Main Menu header) -->
   <div id="sound-modal-overlay" class="overlay modal-overlay hidden">
     <div class="modal-card compact-modal sound-modal-card">
@@ -830,6 +875,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=61"></script>
+  <script type="module" src="./js/main.js?v=62"></script>
 </body>
 </html>

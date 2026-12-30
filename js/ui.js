@@ -47,6 +47,8 @@ export class UIController {
     this.pitStopsEnabled = true;
     this.totalLaps = 10;
     this._trackSvgCache = new Map();
+    this._trackGeomCache = new Map();
+    this._previewTrackId = null;
     this.lastPlayerSpeed = 0;
     this.trackFilter = 'all';
     this.playMode = 'race'; // 'race' | 'timetrial'
@@ -91,6 +93,18 @@ export class UIController {
       pillModalSound: document.getElementById('pill-modal-sound'),
       btnModalSoundReset: document.getElementById('btn-modal-sound-reset'),
       modalMixerSliders: document.getElementById('modal-mixer-sliders'),
+      trackPreviewOverlay: document.getElementById('track-preview-overlay'),
+      tpMapStage: document.getElementById('tp-map-stage'),
+      tpLegBranch: document.getElementById('tp-leg-branch'),
+      tpKicker: document.getElementById('tp-kicker'),
+      tpTitle: document.getElementById('tp-title'),
+      tpSub: document.getElementById('tp-sub'),
+      tpStatLen: document.getElementById('tp-stat-len'),
+      tpStatElev: document.getElementById('tp-stat-elev'),
+      tpStatRoutes: document.getElementById('tp-stat-routes'),
+      tpStatBest: document.getElementById('tp-stat-best'),
+      btnTpCancel: document.getElementById('btn-tp-cancel'),
+      btnTpStart: document.getElementById('btn-tp-start'),
       btnOpenGarage: document.getElementById('btn-open-garage'),
       statGold: document.getElementById('stat-gold'),
       statSilver: document.getElementById('stat-silver'),
@@ -550,6 +564,19 @@ export class UIController {
       });
     }
 
+    // Pre-Race Track Map Preview Modal (confirm before launching track)
+    if (this.els.trackPreviewOverlay) {
+      if (this.els.btnTpCancel) {
+        this.els.btnTpCancel.addEventListener('click', () => this.closeTrackPreview());
+      }
+      if (this.els.btnTpStart) {
+        this.els.btnTpStart.addEventListener('click', () => this._confirmTrackPreview());
+      }
+      this.els.trackPreviewOverlay.addEventListener('click', (e) => {
+        if (e.target === this.els.trackPreviewOverlay) this.closeTrackPreview();
+      });
+    }
+
     // Steering Sensitivity slider (40%..130%, synced live between Options Menu & Pause Overlay)
     const bindSteerSens = (el) => {
       if (!el) return;
@@ -958,11 +985,22 @@ export class UIController {
           this.keyState.drift = down;
           break;
         case 'Escape':
+          if (down && !e.repeat && this.els.trackPreviewOverlay && !this.els.trackPreviewOverlay.classList.contains('hidden')) {
+            this.closeTrackPreview();
+            return;
+          }
           if (down && !e.repeat && this.els.soundModalOverlay && !this.els.soundModalOverlay.classList.contains('hidden')) {
             this.els.soundModalOverlay.classList.add('hidden');
             return;
           }
           if (down && !e.repeat) this.cb.onTogglePause();
+          return;
+        case 'Enter':
+          if (down && !e.repeat && this.els.trackPreviewOverlay && !this.els.trackPreviewOverlay.classList.contains('hidden')) {
+            e.preventDefault();
+            this._confirmTrackPreview();
+            return;
+          }
           return;
         case 'KeyP':
           if (down && !e.repeat) this.cb.onTogglePause();
@@ -1139,14 +1177,13 @@ export class UIController {
     this._renderTrackCards(saveData);
   }
 
-  _getTrackPreviewSvg(track) {
-    if (this._trackSvgCache.has(track.id)) {
-      return this._trackSvgCache.get(track.id);
+  _getTrackSvgGeom(track) {
+    if (this._trackGeomCache.has(track.id)) {
+      return this._trackGeomCache.get(track.id);
     }
     const pts = track.controlPoints || [];
-    if (pts.length < 3) return '';
+    if (pts.length < 3) return null;
 
-    // Smooth closed Catmull-Rom loop for iconic track silhouette
     const cr = (p0, p1, p2, p3, t) => {
       const t2 = t * t;
       const t3 = t2 * t;
@@ -1159,7 +1196,7 @@ export class UIController {
     };
 
     const n = pts.length;
-    const stepsPerSeg = 4;
+    const stepsPerSeg = 5;
     const loop = [];
     for (let i = 0; i < n; i++) {
       const p0 = pts[(i - 1 + n) % n];
@@ -1172,7 +1209,15 @@ export class UIController {
       }
     }
 
-    // Build open Catmull-Rom curves for every alternate route / branch
+    // Approximate circuit length in world units (~1u ≈ 1.4m scale -> km display)
+    let worldLen = 0;
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i];
+      const b = loop[(i + 1) % loop.length];
+      worldLen += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+
+    // Build open Catmull-Rom curves for every alternate shortcut road
     const branchPolys = [];
     if (Array.isArray(track.branches)) {
       for (const br of track.branches) {
@@ -1185,15 +1230,19 @@ export class UIController {
           const p1 = raw[i];
           const p2 = raw[i + 1];
           const p3 = raw[Math.min(raw.length - 1, i + 2)];
-          for (let s = 0; s < 4; s++) {
-            const t = s / 4;
+          for (let s = 0; s < 5; s++) {
+            const t = s / 5;
             bPts.push([cr(p0[0], p1[0], p2[0], p3[0], t), cr(p0[1], p1[1], p2[1], p3[1], t)]);
           }
         }
         bPts.push(raw[raw.length - 1]);
-        branchPolys.push({ pts: bPts, color: br.color || '#38bdf8' });
+        branchPolys.push({ pts: bPts, label: br.label || '' });
       }
     }
+
+    const pitPts = Array.isArray(track.pitControlPoints)
+      ? track.pitControlPoints.map((p) => [p[0], p[1]])
+      : [];
 
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     const expand = (p) => {
@@ -1204,33 +1253,180 @@ export class UIController {
     };
     loop.forEach(expand);
     branchPolys.forEach((b) => b.pts.forEach(expand));
+    pitPts.forEach(expand);
+
+    // Locate closest loop index to startPoint for crisp Start/Finish marker & heading
+    const sp = track.startPoint ? [track.startPoint[0], track.startPoint[1]] : loop[0];
+    let startIdx = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < loop.length; i++) {
+      const d = Math.hypot(loop[i][0] - sp[0], loop[i][1] - sp[1]);
+      if (d < bestD) { bestD = d; startIdx = i; }
+    }
+
+    const geom = { loop, branchPolys, pitPts, minX, maxX, minZ, maxZ, sp, startIdx, worldLen };
+    this._trackGeomCache.set(track.id, geom);
+    return geom;
+  }
+
+  _getTrackPreviewSvg(track) {
+    if (this._trackSvgCache.has(track.id)) {
+      return this._trackSvgCache.get(track.id);
+    }
+    const g = this._getTrackSvgGeom(track);
+    if (!g) return '';
 
     const W = 68, H = 46, pad = 6;
-    const spanX = Math.max(1, maxX - minX);
-    const spanZ = Math.max(1, maxZ - minZ);
+    const spanX = Math.max(1, g.maxX - g.minX);
+    const spanZ = Math.max(1, g.maxZ - g.minZ);
     const scale = Math.min((W - pad * 2) / spanX, (H - pad * 2) / spanZ);
-    const ox = (W - spanX * scale) * 0.5 - minX * scale;
-    const oy = (H - spanZ * scale) * 0.5 - minZ * scale;
+    const ox = (W - spanX * scale) * 0.5 - g.minX * scale;
+    const oy = (H - spanZ * scale) * 0.5 - g.minZ * scale;
     const toXY = (p) => `${(p[0] * scale + ox).toFixed(1)},${(p[1] * scale + oy).toFixed(1)}`;
 
-    const mainD = 'M' + loop.map(toXY).join('L') + 'Z';
-    const branchMarkup = branchPolys
-      .map((b) => `<path d="M${b.pts.map(toXY).join('L')}" fill="none" stroke="${b.color}" stroke-width="2.1" stroke-dasharray="3.2 2.2" stroke-linecap="round" stroke-linejoin="round"/>`)
+    const mainD = 'M' + g.loop.map(toXY).join('L') + 'Z';
+    // Natural, non-colored thinner side-road style for alternate shortcut paths
+    const branchMarkup = g.branchPolys
+      .map((b) => `<path d="M${b.pts.map(toXY).join('L')}" fill="none" stroke="rgba(226,232,240,0.62)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`)
       .join('');
 
-    const sp = track.startPoint ? [track.startPoint[0], track.startPoint[1]] : loop[0];
-    const sx = (sp[0] * scale + ox).toFixed(1);
-    const sy = (sp[1] * scale + oy).toFixed(1);
+    const sx = (g.sp[0] * scale + ox).toFixed(1);
+    const sy = (g.sp[1] * scale + oy).toFixed(1);
     const accent = track.accentColor || '#ff3b30';
 
     const svg = `<svg class="track-mini-svg" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+      ${branchMarkup}
       <path d="${mainD}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="4.8" stroke-linejoin="round"/>
       <path d="${mainD}" fill="none" stroke="${accent}" stroke-width="2.2" stroke-linejoin="round"/>
-      ${branchMarkup}
       <circle cx="${sx}" cy="${sy}" r="2.5" fill="#ffffff" stroke="#0b101b" stroke-width="1"/>
     </svg>`;
     this._trackSvgCache.set(track.id, svg);
     return svg;
+  }
+
+  _buildLargeTrackMapSvg(track) {
+    const g = this._getTrackSvgGeom(track);
+    if (!g) return '';
+
+    const W = 320, H = 206, pad = 20;
+    const spanX = Math.max(1, g.maxX - g.minX);
+    const spanZ = Math.max(1, g.maxZ - g.minZ);
+    const scale = Math.min((W - pad * 2) / spanX, (H - pad * 2) / spanZ);
+    const ox = (W - spanX * scale) * 0.5 - g.minX * scale;
+    const oy = (H - spanZ * scale) * 0.5 - g.minZ * scale;
+    const px = (p) => p[0] * scale + ox;
+    const py = (p) => p[1] * scale + oy;
+    const toXY = (p) => `${px(p).toFixed(1)},${py(p).toFixed(1)}`;
+
+    const mainD = 'M' + g.loop.map(toXY).join('L') + 'Z';
+    // Branches rendered naturally as narrower, curvier tarmac roads — ZERO neon color coding!
+    const branchCasing = g.branchPolys
+      .map((b) => `<path d="M${b.pts.map(toXY).join('L')}" fill="none" stroke="#0b1220" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/>`)
+      .join('');
+    const branchRoad = g.branchPolys
+      .map((b) => `<path d="M${b.pts.map(toXY).join('L')}" fill="none" stroke="#64748b" stroke-width="5.0" stroke-linecap="round" stroke-linejoin="round"/>`)
+      .join('');
+    const branchLine = g.branchPolys
+      .map((b) => `<path d="M${b.pts.map(toXY).join('L')}" fill="none" stroke="rgba(241,245,249,0.52)" stroke-width="1.1" stroke-dasharray="3.5 3.5" stroke-linecap="round" stroke-linejoin="round"/>`)
+      .join('');
+
+    const pitMarkup = g.pitPts.length >= 2
+      ? `<path d="M${g.pitPts.map(toXY).join('L')}" fill="none" stroke="rgba(148,163,184,0.45)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`
+      : '';
+
+    // 3 subtle directional chevrons along the circuit to make driving direction unmistakable
+    const arrows = [0.22, 0.55, 0.84].map((frac) => {
+      const idx = (g.startIdx + Math.floor(frac * g.loop.length)) % g.loop.length;
+      const pA = g.loop[idx];
+      const pB = g.loop[(idx + 2) % g.loop.length];
+      const ax = px(pA), ay = py(pA);
+      const ang = Math.atan2(py(pB) - ay, px(pB) - ax) * (180 / Math.PI);
+      return `<g transform="translate(${ax.toFixed(1)},${ay.toFixed(1)}) rotate(${ang.toFixed(1)})"><path d="M-3,-3.2 L2.5,0 L-3,3.2" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" opacity="0.88"/></g>`;
+    }).join('');
+
+    // Perpendicular white Start/Finish line bar
+    const pS0 = g.loop[(g.startIdx - 1 + g.loop.length) % g.loop.length];
+    const pS1 = g.loop[(g.startIdx + 1) % g.loop.length];
+    const sx = px(g.sp), sy = py(g.sp);
+    const sAng = Math.atan2(py(pS1) - py(pS0), px(pS1) - px(pS0)) * (180 / Math.PI);
+    const accent = track.accentColor || '#ff3b30';
+
+    return `<svg class="tp-map-svg" viewBox="0 0 ${W} ${H}" aria-label="Streckenkarte ${track.name}">
+      <defs>
+        <pattern id="tp-grid-pat" width="20" height="20" patternUnits="userSpaceOnUse">
+          <path d="M 20 0 L 0 0 0 20" fill="none" stroke="rgba(148,163,184,0.08)" stroke-width="1"/>
+        </pattern>
+      </defs>
+      <rect width="${W}" height="${H}" fill="url(#tp-grid-pat)" rx="10"/>
+      ${pitMarkup}
+      ${branchCasing}
+      <path d="${mainD}" fill="none" stroke="#0b1220" stroke-width="13.5" stroke-linejoin="round"/>
+      ${branchRoad}
+      <path d="${mainD}" fill="none" stroke="#64748b" stroke-width="8.5" stroke-linejoin="round"/>
+      ${branchLine}
+      <path d="${mainD}" fill="none" stroke="${accent}" stroke-width="2.6" stroke-linejoin="round" opacity="0.95"/>
+      ${arrows}
+      <g transform="translate(${sx.toFixed(1)},${sy.toFixed(1)}) rotate(${sAng.toFixed(1)})">
+        <rect x="-2.2" y="-8.5" width="4.4" height="17" rx="1.4" fill="#ffffff" stroke="#0b1220" stroke-width="1.2"/>
+        <rect x="-1.1" y="-6.2" width="2.2" height="3.1" fill="#0b1220"/>
+        <rect x="-1.1" y="0" width="2.2" height="3.1" fill="#0b1220"/>
+      </g>
+    </svg>`;
+  }
+
+  openTrackPreview(trackId) {
+    const t = TRACK_DEFS.find((x) => x.id === trackId);
+    if (!t || !this.els.trackPreviewOverlay) return;
+    this._previewTrackId = trackId;
+
+    const g = this._getTrackSvgGeom(t);
+    const brCount = Array.isArray(t.branches) ? t.branches.length : 0;
+    const isTT = this.playMode === 'timetrial';
+    const best = this._lastSaveData?.bestLaps?.[t.id];
+    const kmVal = g ? ((g.worldLen * 1.45) / 1000).toFixed(2).replace('.', ',') : '—';
+
+    if (this.els.tpMapStage) this.els.tpMapStage.innerHTML = this._buildLargeTrackMapSvg(t);
+    if (this.els.tpLegBranch) this.els.tpLegBranch.classList.toggle('hidden', brCount === 0);
+    if (this.els.tpKicker) {
+      this.els.tpKicker.textContent = isTT
+        ? '⏱️ ZEITFAHREN · STRECKEN-KARTE'
+        : `EINZELRENNEN · ${this.totalLaps} RUNDEN`;
+    }
+    if (this.els.tpTitle) this.els.tpTitle.textContent = `${t.flag ? t.flag + ' ' : ''}${t.name}`;
+    if (this.els.tpSub) this.els.tpSub.textContent = t.tag || '';
+    if (this.els.tpStatLen) this.els.tpStatLen.textContent = `${kmVal} km`;
+    if (this.els.tpStatElev) this.els.tpStatElev.textContent = t.elevBadge || 'Flach';
+    if (this.els.tpStatRoutes) {
+      this.els.tpStatRoutes.textContent = brCount > 0
+        ? (brCount === 1 ? '1 kurvige Abkürzung' : `${brCount} kurvige Abkürzungen`)
+        : 'Klassischer Rundkurs';
+    }
+    if (this.els.tpStatBest) {
+      this.els.tpStatBest.textContent = best ? `${isTT ? '👻 ' : ''}${formatTime(best)}` : '—';
+    }
+    if (this.els.btnTpStart) {
+      this.els.btnTpStart.textContent = isTT ? '⏱️ Zeitfahren starten' : '🏁 Rennen starten';
+    }
+    this.els.trackPreviewOverlay.classList.remove('hidden');
+  }
+
+  closeTrackPreview() {
+    this._previewTrackId = null;
+    if (this.els.trackPreviewOverlay) {
+      this.els.trackPreviewOverlay.classList.add('hidden');
+    }
+  }
+
+  _confirmTrackPreview() {
+    const id = this._previewTrackId;
+    if (!id) return;
+    this.cb.onUnlockAudio();
+    this.closeTrackPreview();
+    if (this.playMode === 'timetrial' && this.cb.onStartTimeTrial) {
+      this.cb.onStartTimeTrial(id);
+    } else {
+      this.cb.onStartSingleRace(id);
+    }
   }
 
   _renderTrackCards(saveData) {
@@ -1299,11 +1495,7 @@ export class UIController {
       `;
       const activateCard = () => {
         this.cb.onUnlockAudio();
-        if (this.playMode === 'timetrial' && this.cb.onStartTimeTrial) {
-          this.cb.onStartTimeTrial(t.id);
-        } else {
-          this.cb.onStartSingleRace(t.id);
-        }
+        this.openTrackPreview(t.id);
       };
       card.addEventListener('click', activateCard);
       card.addEventListener('keydown', (e) => {
@@ -1679,6 +1871,7 @@ export class UIController {
     if (this.els.soundModalOverlay) {
       this.els.soundModalOverlay.classList.add('hidden');
     }
+    this.closeTrackPreview();
     if (screen !== 'race') {
       this.els.pitRingOverlay.classList.add('hidden');
       if (this.els.pitCompoundPicker) this.els.pitCompoundPicker.classList.add('hidden');
@@ -2277,8 +2470,9 @@ export class UIController {
           if (i === 0) ctx.moveTo(mx, my);
           else ctx.lineTo(mx, my);
         }
-        ctx.strokeStyle = br.color || '#38bdf8';
-        ctx.lineWidth = 3.2;
+        // Natural narrower side-road on minimap (no neon color coding!)
+        ctx.strokeStyle = 'rgba(255,255,255,0.32)';
+        ctx.lineWidth = 3.0;
         ctx.stroke();
       }
     }
