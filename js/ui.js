@@ -133,6 +133,11 @@ export class UIController {
       valPauseTouchSize: document.getElementById('val-pause-touch-size'),
       segTouchSize: Array.from(document.querySelectorAll('#seg-touch-size .seg-btn, #pause-seg-touch-size .seg-btn')),
       touchSizePreview: document.getElementById('touch-size-preview'),
+      sliderCamDist: document.getElementById('slider-cam-dist'),
+      valCamDist: document.getElementById('val-cam-dist'),
+      pauseCamDist: document.getElementById('pause-cam-dist'),
+      valPauseCamDist: document.getElementById('val-pause-cam-dist'),
+      segCamDist: Array.from(document.querySelectorAll('#seg-cam-dist .seg-btn')),
       btnPauseDriftmode: document.getElementById('btn-pause-driftmode'),
       pillPauseDriftmode: document.getElementById('pill-pause-driftmode'),
       btnPauseAutogas: document.getElementById('btn-pause-autogas'),
@@ -621,6 +626,24 @@ export class UIController {
         this.cb.onUnlockAudio();
         const val = Math.max(70, Math.min(145, parseInt(btn.dataset.touchsize, 10) || 100));
         this.cb.onSetSetting('touchButtonSize', val);
+      });
+    });
+
+    // Camera Distance / Zoom sliders + quick presets (55%..135%, live 3D update in Pause!)
+    const bindCamDist = (el) => {
+      if (!el) return;
+      el.addEventListener('input', (e) => {
+        const val = Math.max(55, Math.min(135, parseInt(e.target.value, 10) || 100));
+        this.cb.onSetSetting('cameraDistance', val);
+      });
+    };
+    bindCamDist(this.els.sliderCamDist);
+    bindCamDist(this.els.pauseCamDist);
+    this.els.segCamDist.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        const val = Math.max(55, Math.min(135, parseInt(btn.dataset.camdist, 10) || 100));
+        this.cb.onSetSetting('cameraDistance', val);
       });
     });
 
@@ -1708,6 +1731,27 @@ export class UIController {
     if (this.els.touchSizePreview) {
       this.els.touchSizePreview.style.setProperty('--preview-scale', touchScale.toFixed(2));
     }
+
+    // Sync Camera Distance Sliders & Presets (Options + Pause)
+    const camDist = Number.isFinite(settings.cameraDistance)
+      ? Math.max(55, Math.min(135, Math.round(settings.cameraDistance)))
+      : 100;
+    if (this.els.sliderCamDist && document.activeElement !== this.els.sliderCamDist) {
+      this.els.sliderCamDist.value = String(camDist);
+    }
+    if (this.els.pauseCamDist && document.activeElement !== this.els.pauseCamDist) {
+      this.els.pauseCamDist.value = String(camDist);
+    }
+    const camTag = camDist <= 70 ? 'Sehr nah' : camDist <= 90 ? 'Nah' : camDist <= 112 ? 'Normal' : 'Weit';
+    if (this.els.valCamDist) {
+      this.els.valCamDist.textContent = `${camDist}% · ${camTag}`;
+    }
+    if (this.els.valPauseCamDist) {
+      this.els.valPauseCamDist.textContent = `${camDist}% · ${camTag}`;
+    }
+    this.els.segCamDist.forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.camdist) === camDist);
+    });
 
     this.els.gaugeTiresWrap.classList.toggle('hidden', !settings.pitStopsEnabled);
     this.els.gaugeFuelWrap.classList.toggle('hidden', !settings.pitStopsEnabled);

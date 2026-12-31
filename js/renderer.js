@@ -64,6 +64,7 @@ export class GameRenderer {
 
     this.camTarget = new THREE.Vector3(0, 0, 90);
     this.camLookAhead = new THREE.Vector3(0, 0, 0);
+    this.cameraDistanceScale = 1.0;
     this.camZoomExtra = 0;
     this.camFovExtra = 0;
     this.camShake = 0;
@@ -4011,7 +4012,8 @@ export class GameRenderer {
       const followAlpha = 1 - Math.exp(-7.5 * dt);
       const aheadAlpha = 1 - Math.exp(-3.8 * dt);
 
-      const aheadScale = isCompactPhone ? 0.84 : 1.0;
+      const distScale = this.cameraDistanceScale || 1.0;
+      const aheadScale = (isCompactPhone ? 0.82 : 1.0) * Math.max(0.55, Math.min(1.25, distScale));
       const desiredAheadX = Math.max(-18, Math.min(18, playerCar.vx * 0.36)) * aheadScale;
       const desiredAheadZ = Math.max(-14, Math.min(14, playerCar.vz * 0.32)) * aheadScale;
       this.camLookAhead.x += (desiredAheadX - this.camLookAhead.x) * aheadAlpha;
@@ -4173,11 +4175,20 @@ export class GameRenderer {
     }
   }
 
+  setCameraDistanceScale(scale) {
+    const s = Number.isFinite(scale) ? Math.max(0.55, Math.min(1.35, scale)) : 1.0;
+    this.cameraDistanceScale = s;
+    if (!this.garageActive && !this.flyoverActive) {
+      this._applyCameraTransform();
+    }
+  }
+
   _applyCameraTransform() {
-    // Dynamic smoothly-swinging Gimbal Camera (~58° base angle, closer on compact phones, swings cleanly through turns & elevation!)
+    // Dynamic smoothly-swinging Gimbal Camera (~58° base angle, user-adjustable close/far distance!)
     const isCompactPhone = Math.min(window.innerWidth, window.innerHeight) <= 500;
-    const baseHeight = isCompactPhone ? 49 : 62;
-    const height = baseHeight + this.camZoomExtra;
+    const distScale = this.cameraDistanceScale || 1.0;
+    const baseHeight = (isCompactPhone ? 44 : 60) * distScale;
+    const height = Math.max(18, baseHeight + this.camZoomExtra * distScale);
     const angleRatio = Math.max(0.48, Math.min(0.76, 0.6176 + (this.camAngleShift || 0)));
     const horizDist = height * angleRatio;
     const swing = this.camSwingYaw || 0;
@@ -4445,7 +4456,8 @@ export class GameRenderer {
     this._transStartFov = this.camera.fov;
 
     const isCompactPhone = Math.min(window.innerWidth, window.innerHeight) <= 500;
-    const baseHeight = isCompactPhone ? 49 : 62;
+    const distScale = this.cameraDistanceScale || 1.0;
+    const baseHeight = (isCompactPhone ? 44 : 60) * distScale;
     const horizDist = baseHeight * 0.6176;
     const cy = playerCar.y || 0;
     this._transEndPos.set(playerCar.x, cy + baseHeight, playerCar.z + horizDist);

@@ -3,79 +3,12 @@
 
 import { PHYSICS, DIFFICULTY_PRESETS, TIRE_COMPOUNDS, getPlayerUpgradeStats } from './config.js';
 import { sampleTrackAtS, sampleBranchAtS, queryTrackSurface } from './tracks.js';
+import { getRacingLineOffset } from './racingLine.js';
 
 function wrapAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
   return a;
-}
-
-// Cache smoothed racing-line lateral offsets per track (computed once, O(1) lookup at 60 FPS!)
-const racingLineCache = new Map();
-
-function getRacingLineOffset(track, s) {
-  let line = racingLineCache.get(track.id);
-  if (!line) {
-    const n = track.sampleCount;
-    const raw = new Float32Array(n);
-    const isStreet = track.theme === 'harbor' || track.theme === 'night' || track.theme === 'garage';
-    const maxLat = track.halfWidth * (isStreet ? 0.56 : 0.68);
-
-    // Step 1: Set apex on inside of bends, outside on entry/exit
-    for (let i = 0; i < n; i++) {
-      const curHere = track.samples[i].curvature;
-      const curAhead = track.samples[(i + 14) % n].curvature;
-      const curFar = track.samples[(i + 26) % n].curvature;
-      const curBehind = track.samples[(i - 12 + n) % n].curvature;
-
-      let target = 0;
-      if (Math.abs(curHere) > 0.0055) {
-        // Inside apex (curvature > 0 turns right -> +n is inside; curvature < 0 turns left -> -n is inside)
-        const apexSign = curHere > 0 ? 1 : -1;
-        const strength = Math.min(1, Math.abs(curHere) / 0.022);
-        target = apexSign * maxLat * (0.55 + 0.45 * strength);
-      } else if (Math.abs(curAhead) > 0.007) {
-        // Swing gently to the outside before corner entry to open up the radius!
-        const outSign = curAhead > 0 ? -1 : 1;
-        target = outSign * maxLat * 0.62;
-      } else if (Math.abs(curBehind) > 0.007) {
-        // Track out smoothly toward outside curb on corner exit!
-        const outSign = curBehind > 0 ? -1 : 1;
-        target = outSign * maxLat * 0.52;
-      } else if (Math.abs(curFar) > 0.009) {
-        const outSign = curFar > 0 ? -1 : 1;
-        target = outSign * maxLat * 0.35;
-      }
-      raw[i] = target;
-    }
-
-    // Step 2: 3-pass Gaussian-like circular smoothing for fluid, natural F1 lines
-    let bufA = raw;
-    let bufB = new Float32Array(n);
-    for (let pass = 0; pass < 4; pass++) {
-      for (let i = 0; i < n; i++) {
-        bufB[i] =
-          bufA[(i - 2 + n) % n] * 0.15 +
-          bufA[(i - 1 + n) % n] * 0.22 +
-          bufA[i] * 0.26 +
-          bufA[(i + 1) % n] * 0.22 +
-          bufA[(i + 2) % n] * 0.15;
-      }
-      const tmp = bufA;
-      bufA = bufB;
-      bufB = tmp;
-    }
-    line = bufA;
-    racingLineCache.set(track.id, line);
-  }
-
-  const len = track.totalLength;
-  const wrapped = ((s % len) + len) % len;
-  const f = (wrapped / len) * track.sampleCount;
-  const i0 = Math.floor(f) % track.sampleCount;
-  const i1 = (i0 + 1) % track.sampleCount;
-  const frac = f - Math.floor(f);
-  return line[i0] + (line[i1] - line[i0]) * frac;
 }
 
 /**
@@ -93,10 +26,10 @@ function computeOptimalTargetSpeed(car, track, profile, diff, pitStopsEnabled, w
   const comp = TIRE_COMPOUNDS[car.tireCompound] || TIRE_COMPOUNDS.soft;
   const compGrip = comp.gripMul * (1 - wetness) + comp.wetGripMul * wetness;
   const tireGripFactor =
-    (pitStopsEnabled && car.tireHealth < 25
-      ? 0.84 + 0.14 * (car.tireHealth / 25)
+    (pitStopsEnabled && car.tireHealth < PHYSICS.tireCliffHealth
+      ? 0.80 + 0.17 * (car.tireHealth / PHYSICS.tireCliffHealth)
       : pitStopsEnabled
-      ? 0.96 + 0.04 * Math.min(1, (car.tireHealth - 25) / 75)
+      ? 0.94 + 0.06 * Math.min(1, (car.tireHealth - PHYSICS.tireCliffHealth) / (100 - PHYSICS.tireCliffHealth))
       : 1.0) * compGrip;
 
   // Natural human-like cornering speed (varies slightly per corner via aiCornerPaceMul so bots aren't robotic!)
@@ -138,10 +71,10 @@ function computeBranchTargetSpeed(car, track, branch, branchS, profile, diff, pi
   const comp = TIRE_COMPOUNDS[car.tireCompound] || TIRE_COMPOUNDS.soft;
   const compGrip = comp.gripMul * (1 - wetness) + comp.wetGripMul * wetness;
   const tireGripFactor =
-    (pitStopsEnabled && car.tireHealth < 25
-      ? 0.84 + 0.14 * (car.tireHealth / 25)
+    (pitStopsEnabled && car.tireHealth < PHYSICS.tireCliffHealth
+      ? 0.80 + 0.17 * (car.tireHealth / PHYSICS.tireCliffHealth)
       : pitStopsEnabled
-      ? 0.96 + 0.04 * Math.min(1, (car.tireHealth - 25) / 75)
+      ? 0.94 + 0.06 * Math.min(1, (car.tireHealth - PHYSICS.tireCliffHealth) / (100 - PHYSICS.tireCliffHealth))
       : 1.0) * compGrip;
 
   const cornerImperf = car.aiCornerPaceMul ?? 1.0;
@@ -272,16 +205,22 @@ export function computeAIControls(car, track, allCars, dt, options) {
     const needDamageRepair = (car.damage || 0) > 0.55 && lapsLeft >= 2;
     const canNurseToFinish = !needWetSwitch && lapsLeft <= 1 && car.fuel > fuelNeededToFinish * 0.85 && car.tireHealth > 16;
 
+    const pickDryCompound = (remLaps) => {
+      if (remLaps >= 5) return 'hard';
+      if (remLaps >= 3) return profile.aggro > 0.84 ? 'medium' : (Math.random() < 0.72 ? 'medium' : 'hard');
+      return 'soft';
+    };
+
     if (needWetSwitch || needDrySwitch || needDamageRepair) {
       car.aiWantsPit = true;
-      car.nextPitCompound = rainIncomingOrActive ? 'wet' : (lapsLeft >= 4 ? 'hard' : 'soft');
+      car.nextPitCompound = rainIncomingOrActive ? 'wet' : pickDryCompound(lapsLeft);
     } else if (!canNurseToFinish) {
       const fuelThresh = 36 + profile.pitStintBias * 14;
-      const tireThresh = 30 + profile.pitStintBias * 12;
+      const tireThresh = 32 + profile.pitStintBias * 12;
       const undercutReady = car.aiStuckBehind && car.fuel < 50 && lapsLeft >= 2;
       if ((lapsLeft >= 1 && (car.fuel < fuelThresh || car.tireHealth < tireThresh || undercutReady)) || (lapsLeft === 0 && car.fuel < 18)) {
         car.aiWantsPit = true;
-        car.nextPitCompound = rainIncomingOrActive ? 'wet' : (lapsLeft >= 4 ? 'hard' : 'soft');
+        car.nextPitCompound = rainIncomingOrActive ? 'wet' : pickDryCompound(lapsLeft);
       }
     } else {
       car.aiWantsPit = false;
@@ -569,11 +508,12 @@ export function computeAIControls(car, track, allCars, dt, options) {
 
   const wantDrsBoost =
     !steeringIntoPit &&
-    (car.drsCharge || 0) >= 0.72 &&
+    !car.drsActive &&
+    (car.drsCharge || 0) >= 0.68 &&
     curCurve < 0.006 &&
     aheadCurve < 0.006 &&
-    car.speed > 28 &&
-    diff.paceMul >= 1.0;
+    car.speed > 26 &&
+    diff.paceMul >= 0.96;
 
   return followTarget(car, track, car.aiLaneOffset, targetSpeed, steeringIntoPit, wantCornerDrift, wantDrsBoost);
 }

@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=67">
+  <link rel="stylesheet" href="./css/style.css?v=68">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=67",
-        "./js/tracks.js": "./js/tracks.js?v=67",
-        "./js/physics.js": "./js/physics.js?v=67",
-        "./js/ai.js": "./js/ai.js?v=67",
-        "./js/ghost.js": "./js/ghost.js?v=67",
-        "./js/renderer.js": "./js/renderer.js?v=67",
-        "./js/audio.js": "./js/audio.js?v=67",
-        "./js/championship.js": "./js/championship.js?v=67",
-        "./js/ui.js": "./js/ui.js?v=67",
-        "./js/main.js": "./js/main.js?v=67"
+        "./js/config.js": "./js/config.js?v=68",
+        "./js/tracks.js": "./js/tracks.js?v=68",
+        "./js/physics.js": "./js/physics.js?v=68",
+        "./js/ai.js": "./js/ai.js?v=68",
+        "./js/ghost.js": "./js/ghost.js?v=68",
+        "./js/renderer.js": "./js/renderer.js?v=68",
+        "./js/audio.js": "./js/audio.js?v=68",
+        "./js/championship.js": "./js/championship.js?v=68",
+        "./js/ui.js": "./js/ui.js?v=68",
+        "./js/main.js": "./js/main.js?v=68"
       }
     }
   </script>
@@ -160,6 +160,25 @@
                   <span>Sehr sanft (40%)</span>
                   <span>Standard</span>
                   <span>Direkt (130%)</span>
+                </div>
+              </div>
+
+              <div class="cam-dist-card">
+                <div class="mixer-head-row">
+                  <span class="seg-label">📷 Kamera-Abstand</span>
+                  <span class="mixer-pct" id="val-cam-dist">100% · Normal</span>
+                </div>
+                <div class="seg-buttons seg-touch-grid" id="seg-cam-dist">
+                  <button type="button" class="seg-btn" data-camdist="65">Sehr nah</button>
+                  <button type="button" class="seg-btn" data-camdist="80">Nah</button>
+                  <button type="button" class="seg-btn active" data-camdist="100">Normal</button>
+                  <button type="button" class="seg-btn" data-camdist="125">Weit</button>
+                </div>
+                <input type="range" id="slider-cam-dist" class="mixer-range" min="55" max="135" step="5" value="100" aria-label="Kamera-Abstand">
+                <div class="steer-ends">
+                  <span>Sehr nah (55%)</span>
+                  <span>Standard</span>
+                  <span>Weit (135%)</span>
                 </div>
               </div>
 
@@ -487,6 +506,14 @@
               <span>Standard</span>
               <span>Direkt (130%)</span>
             </div>
+          </div>
+
+          <div class="pause-ctrl-group">
+            <div class="mixer-head-row">
+              <span class="pause-ctrl-name">📷 Kamera-Abstand</span>
+              <span class="mixer-pct" id="val-pause-cam-dist">100% · Normal</span>
+            </div>
+            <input type="range" id="pause-cam-dist" class="mixer-range pause-cam-range" min="55" max="135" step="5" value="100" aria-label="Kamera-Abstand">
           </div>
 
           <div class="pause-ctrl-group">
@@ -915,6 +942,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=67"></script>
+  <script type="module" src="./js/main.js?v=68"></script>
 </body>
 </html>

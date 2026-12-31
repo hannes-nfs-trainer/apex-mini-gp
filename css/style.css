@@ -3269,8 +3269,9 @@ html, body {
   transform: rotate(0deg);
 }
 
-/* ==================== SOUND MIXER, STEERING & TOUCH BUTTON SIZE CONTROLS ==================== */
+/* ==================== SOUND MIXER, STEERING, CAMERA & TOUCH BUTTON SIZE CONTROLS ==================== */
 .steer-sens-card,
+.cam-dist-card,
 .touch-size-card,
 .sound-mixer-card {
   background: rgba(255, 255, 255, 0.045);
@@ -3280,6 +3281,11 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.cam-dist-card .mixer-range,
+.pause-cam-range {
+  accent-color: #14b8a6;
 }
 
 .touch-size-card .mixer-range {

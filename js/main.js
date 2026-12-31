@@ -63,6 +63,7 @@ class ApexMiniGP {
     this.championship = new ChampionshipManager();
     this.audio = new SoundEngine(this.saveData.settings);
     this.renderer = new GameRenderer(document.getElementById('game-container'));
+    this.renderer.setCameraDistanceScale((this.saveData.settings.cameraDistance || 100) / 100);
 
     this.ui = new UIController({
       onUnlockAudio: () => this.audio.unlock(),
@@ -226,6 +227,12 @@ class ApexMiniGP {
       this.audio.applySoundSettings(this.saveData.settings);
       if (previewChannel) {
         this.audio.playChannelPreview(previewChannel);
+      }
+    }
+    if (key === 'cameraDistance') {
+      this.renderer.setCameraDistanceScale((Number.isFinite(value) ? value : 100) / 100);
+      if (this.state === 'paused') {
+        this._staticScreenRendered = false;
       }
     }
     this.ui.syncSettings(this.saveData.settings);
