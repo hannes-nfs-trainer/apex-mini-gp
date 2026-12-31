@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { DRIVERS, PHYSICS, TIRE_COMPOUNDS } from './config.js';
 import { sampleTrackAtS, sampleBranchAtS, getTerrainHeight, buildObstacleGrid } from './tracks.js';
+import { getTrackRacingLine } from './racingLine.js';
 
 const MAX_SKIDS = 320;
 const MAX_PARTICLES = 240;
@@ -77,6 +78,10 @@ export class GameRenderer {
     this.playerPitBeacon = null;
     this.waterMesh = null;
     this.ferrisWheel = null;
+    this.racingLineMesh = null;
+    this.racingLineData = null;
+    this._racingLineVisible = true;
+    this._racingLineFrame = 0;
     this.ghostRig = null;
     this.rivalMarker = null;
     this.rainMesh = null;
@@ -174,22 +179,33 @@ export class GameRenderer {
   }
 
   _initSlipstreamVisual() {
-    // 2 sleek translucent aerodynamic airflow ribbons streaming from rival rear wing to player nose!
+    // 6 fine animated aerodynamic airflow lines streaming from rival rear wing past the player's nose!
     this.slipstreamGroup = new THREE.Group();
     this.slipstreamGroup.visible = false;
     const mat = new THREE.MeshBasicMaterial({
-      color: 0x7dd3fc,
+      color: 0xbaf2ff,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.56,
       side: THREE.DoubleSide,
       depthWrite: false
     });
     this.slipstreamMat = mat;
-    const geo = new THREE.PlaneGeometry(0.28, 1);
+    const geo = new THREE.PlaneGeometry(0.11, 1);
     geo.rotateX(-Math.PI / 2);
-    this.slipRibbonL = new THREE.Mesh(geo, mat);
-    this.slipRibbonR = new THREE.Mesh(geo, mat);
-    this.slipstreamGroup.add(this.slipRibbonL, this.slipRibbonR);
+    this.slipStreams = [];
+    const specs = [
+      { lat: -0.95, y: 0.62, phase: 0.0, lenFrac: 0.42 },
+      { lat:  0.95, y: 0.62, phase: 0.35, lenFrac: 0.42 },
+      { lat: -0.48, y: 0.96, phase: 0.18, lenFrac: 0.36 },
+      { lat:  0.48, y: 0.96, phase: 0.68, lenFrac: 0.36 },
+      { lat: -1.28, y: 0.46, phase: 0.52, lenFrac: 0.30 },
+      { lat:  1.28, y: 0.46, phase: 0.86, lenFrac: 0.30 }
+    ];
+    for (let i = 0; i < specs.length; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      this.slipstreamGroup.add(m);
+      this.slipStreams.push({ mesh: m, ...specs[i] });
+    }
     this.scene.add(this.slipstreamGroup);
   }
 
@@ -386,6 +402,8 @@ export class GameRenderer {
     this.playerPitBeacon = null;
     this.waterMesh = null;
     this.ferrisWheel = null;
+    this.racingLineMesh = null;
+    this.racingLineData = null;
     this.resetSkids();
     this.resetParticles();
   }
@@ -579,6 +597,9 @@ export class GameRenderer {
       this._buildBranchRoutes(group, track, env, skirtMat, curbMat, asphaltMat);
     }
 
+    // 4c. Dynamic Ideal Racing Line (Green / Yellow / Red speed-adaptive vertex-colored 1-draw-call ribbon!)
+    this._buildDynamicRacingLine(group, track);
+
     // 5. Real Formula 1 Pit Lane with 8 Individual Team Pit Boxes, Garages & Animated Pit Crews!
     this._buildFormula1PitLane(group, track);
 
@@ -596,6 +617,7 @@ export class GameRenderer {
     if (this.waterMesh) skipStatic.add(this.waterMesh);
     if (this.ferrisWheel) skipStatic.add(this.ferrisWheel);
     if (this.playerPitBeacon) skipStatic.add(this.playerPitBeacon);
+    if (this.racingLineMesh) skipStatic.add(this.racingLineMesh);
     for (let i = 0; i < this.pitCrewRigs.length; i++) {
       if (this.pitCrewRigs[i].group) skipStatic.add(this.pitCrewRigs[i].group);
     }
@@ -606,6 +628,155 @@ export class GameRenderer {
     batchStaticMeshes(group, skipStatic, true);
 
     this.scene.add(group);
+  }
+
+  setRacingLineVisible(visible) {
+    this._racingLineVisible = Boolean(visible);
+    if (this.racingLineMesh) {
+      this.racingLineMesh.visible = this._racingLineVisible && !this.flyoverActive && !this.garageActive;
+    }
+  }
+
+  _buildDynamicRacingLine(group, track) {
+    const rl = getTrackRacingLine(track);
+    if (!rl || !track.samples || track.samples.length < 16) return;
+
+    const n = track.samples.length;
+    const halfLineW = 0.72;
+    const positions = new Float32Array((n + 1) * 2 * 3);
+    const uvs = new Float32Array((n + 1) * 2 * 2);
+    const colors = new Float32Array((n + 1) * 2 * 3);
+    const indices = [];
+
+    let distAccum = 0;
+    for (let i = 0; i <= n; i++) {
+      const idx = i % n;
+      const s = track.samples[idx];
+      const off = rl.offset[idx];
+      if (i > 0) {
+        const prev = track.samples[(i - 1) % n];
+        distAccum += Math.hypot(s.x - prev.x, s.z - prev.z);
+      }
+
+      const cx = s.x + s.nx * off;
+      const cz = s.z + s.nz * off;
+      const cy = (s.y || 0) + 0.088;
+
+      const vBase = i * 6;
+      positions[vBase]     = cx - s.nx * halfLineW;
+      positions[vBase + 1] = cy;
+      positions[vBase + 2] = cz - s.nz * halfLineW;
+      positions[vBase + 3] = cx + s.nx * halfLineW;
+      positions[vBase + 4] = cy;
+      positions[vBase + 5] = cz + s.nz * halfLineW;
+
+      const uvBase = i * 4;
+      const vCoord = distAccum / 6.5;
+      uvs[uvBase]     = 0;
+      uvs[uvBase + 1] = vCoord;
+      uvs[uvBase + 2] = 1;
+      uvs[uvBase + 3] = vCoord;
+
+      colors[vBase] = 0.13; colors[vBase + 1] = 0.90; colors[vBase + 2] = 0.39;
+      colors[vBase + 3] = 0.13; colors[vBase + 4] = 0.90; colors[vBase + 5] = 0.39;
+
+      if (i < n) {
+        const a = i * 2;
+        const b = a + 1;
+        const c = a + 2;
+        const d = a + 3;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+
+    const tex = createRacingLineTexture();
+    this.trackResources.textures.push(tex);
+
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.74,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2
+    });
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 3;
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    group.add(mesh);
+
+    this.racingLineMesh = mesh;
+    this.racingLineData = rl;
+  }
+
+  _updateRacingLineColors(playerCar, track, visible, wetness = 0) {
+    if (!this.racingLineMesh || !this.racingLineData) return;
+    const show = Boolean(visible && this._racingLineVisible && playerCar && !this.flyoverActive && !this.garageActive && playerCar.pitState === 'none');
+    this.racingLineMesh.visible = show;
+    if (!show) return;
+
+    // Update at ~30 Hz (every 2nd frame) -> silky & ultra-lightweight on mobile GPUs
+    this._racingLineFrame = (this._racingLineFrame + 1) & 1;
+    if (this._racingLineFrame === 1) return;
+
+    const rl = this.racingLineData;
+    const n = rl.sampleCount;
+    const colorAttr = this.racingLineMesh.geometry.attributes.color;
+    const arr = colorAttr.array;
+
+    const comp = TIRE_COMPOUNDS[playerCar.tireCompound] || TIRE_COMPOUNDS.soft;
+    const wetScale = wetness > 0.1 && comp.id !== 'wet' ? 1 - wetness * 0.24 : 1.0;
+    const tireScale = playerCar.tireHealth < 30 ? 0.85 + 0.15 * (playerCar.tireHealth / 30) : 1.0;
+    const gripScale = wetScale * tireScale;
+    const vNow = Math.max(14, Math.abs(playerCar.speed || 0));
+    const pIdx = playerCar.trackIndex || 0;
+    const apexFlash = (playerCar.apexBoostTimer || 0) > 0.7 ? 0.22 : 0;
+
+    for (let i = 0; i <= n; i++) {
+      const idx = i % n;
+      const fwdDelta = (idx - pIdx + n) % n;
+      const inFocus = fwdDelta <= 95 || fwdDelta >= n - 12;
+      const lum = inFocus ? 1.0 : 0.42;
+
+      const vTarget = rl.brakingSpeed[idx] * gripScale;
+      const excess = vNow - vTarget;
+
+      let r, g, b;
+      if (excess <= 1.2) {
+        r = 0.13 + apexFlash * 0.5;
+        g = Math.min(1, 0.90 + apexFlash);
+        b = 0.39 + apexFlash * 0.4;
+      } else if (excess <= 6.8) {
+        const t = (excess - 1.2) / 5.6;
+        r = 0.13 + (0.99 - 0.13) * t;
+        g = 0.90 + (0.80 - 0.90) * t;
+        b = 0.39 * (1 - t) + 0.08 * t;
+      } else {
+        const t = Math.min(1, (excess - 6.8) / 7.5);
+        r = 0.99 + (1.0 - 0.99) * t;
+        g = 0.80 * (1 - t) + 0.16 * t;
+        b = 0.08 + (0.12 - 0.08) * t;
+      }
+
+      const base = i * 6;
+      const rr = r * lum;
+      const gg = g * lum;
+      const bb = b * lum;
+      arr[base] = rr; arr[base + 1] = gg; arr[base + 2] = bb;
+      arr[base + 3] = rr; arr[base + 4] = gg; arr[base + 5] = bb;
+    }
+    colorAttr.needsUpdate = true;
   }
 
   _buildLandscapeTerrain(group, track) {
@@ -1961,12 +2132,13 @@ export class GameRenderer {
       }
     }
 
-    // Iconic Silverstone Hangar / Monza Pavilion far in the northern backdrop
+    // Iconic Silverstone Hangar / Monza Pavilion far in the northern backdrop (bounds-anchored -> NEVER overlaps road!)
+    const northLandmarkZ = Math.min(-215, track.bounds.minZ - 58);
     if (isSilverstone) {
       const hangarMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
       const roofMat = new THREE.MeshLambertMaterial({ color: 0x1d4ed8 });
       for (const hx of [-135, 35]) {
-        const hz = -215;
+        const hz = northLandmarkZ;
         const hy = getTerrainHeight(track, hx, hz);
         const body = new THREE.Mesh(new THREE.BoxGeometry(58, 12, 26), hangarMat);
         body.position.set(hx, hy + 6, hz);
@@ -1974,17 +2146,20 @@ export class GameRenderer {
         roof.rotation.z = Math.PI / 2;
         roof.position.set(hx, hy + 12, hz);
         group.add(body, roof);
+        track.sceneryObstacles.push({ type: 'box', kind: 'building', x: hx, z: hz, hx: 29, hz: 13, rotY: 0 });
       }
     } else {
-      // Monza Royal Villa Park Pavilion in far north backdrop
+      // Royal Park Pavilion strictly north of track bounds
       const villaMat = new THREE.MeshLambertMaterial({ color: 0xfef3c7 });
       const roofMat = new THREE.MeshLambertMaterial({ color: 0xb91c1c });
-      const vy = getTerrainHeight(track, 10, -210);
+      const vz = northLandmarkZ;
+      const vy = getTerrainHeight(track, 10, vz);
       const villa = new THREE.Mesh(new THREE.BoxGeometry(74, 14, 24), villaMat);
-      villa.position.set(10, vy + 7, -210);
+      villa.position.set(10, vy + 7, vz);
       const vRoof = new THREE.Mesh(new THREE.BoxGeometry(78, 2.5, 27), roofMat);
-      vRoof.position.set(10, vy + 15, -210);
+      vRoof.position.set(10, vy + 15, vz);
       group.add(villa, vRoof);
+      track.sceneryObstacles.push({ type: 'box', kind: 'building', x: 10, z: vz, hx: 37, hz: 12, rotY: 0 });
     }
 
     // Dense sightline-safe European Park deciduous trees
@@ -1994,9 +2169,13 @@ export class GameRenderer {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
-    for (let i = 0; i < 310; i++) {
-      const x = (rand() - 0.5) * 690;
-      const z = (rand() - 0.5) * 440;
+    const parkSpanW = Math.max(690, track.bounds.width + 240);
+    const parkSpanH = Math.max(440, track.bounds.height + 200);
+    const parkCx = (track.bounds.minX + track.bounds.maxX) * 0.5;
+    const parkCz = (track.bounds.minZ + track.bounds.maxZ) * 0.5;
+    for (let i = 0; i < 340; i++) {
+      const x = parkCx + (rand() - 0.5) * parkSpanW;
+      const z = parkCz + (rand() - 0.5) * parkSpanH;
       const sc = 0.85 + rand() * 0.72;
       if (!this._isSightlineClear(track, x, z, 5.8, 9.5 * sc)) continue;
       const ty = getTerrainHeight(track, x, z);
@@ -2034,11 +2213,12 @@ export class GameRenderer {
 
   // Suzuka Circuit: Blossoming pink Sakura Cherry Trees + iconic spinning Suzuka Ferris Wheel!
   _buildSakuraScenery(group, track) {
-    // Iconic Suzuka Amusement Park Ferris Wheel in the far north horizon (zero track occlusion!)
-    const fx = -148, fz = -215;
+    // Iconic Suzuka Amusement Park Ferris Wheel strictly north of track bounds (zero road overlap or occlusion!)
+    const fx = -148, fz = Math.min(-215, track.bounds.minZ - 58);
     const fy = getTerrainHeight(track, fx, fz);
     const ferrisBase = new THREE.Group();
     ferrisBase.position.set(fx, fy, fz);
+    track.sceneryObstacles.push({ type: 'box', kind: 'building', x: fx, z: fz, hx: 14, hz: 5, rotY: 0 });
 
     const steelMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
     const rimMat = new THREE.MeshBasicMaterial({ color: 0xf472b6 });
@@ -2090,9 +2270,13 @@ export class GameRenderer {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
-    for (let i = 0; i < 300; i++) {
-      const x = (rand() - 0.5) * 660;
-      const z = (rand() - 0.5) * 440;
+    const sakuraSpanW = Math.max(660, track.bounds.width + 240);
+    const sakuraSpanH = Math.max(440, track.bounds.height + 200);
+    const sakuraCx = (track.bounds.minX + track.bounds.maxX) * 0.5;
+    const sakuraCz = (track.bounds.minZ + track.bounds.maxZ) * 0.5;
+    for (let i = 0; i < 320; i++) {
+      const x = sakuraCx + (rand() - 0.5) * sakuraSpanW;
+      const z = sakuraCz + (rand() - 0.5) * sakuraSpanH;
       const sc = 0.8 + rand() * 0.68;
       if (!this._isSightlineClear(track, x, z, 5.5, 9.2 * sc)) continue;
       const ty = getTerrainHeight(track, x, z);
@@ -2225,9 +2409,13 @@ export class GameRenderer {
       seed = (seed * 16807) % 2147483647;
       return (seed - 1) / 2147483646;
     };
-    for (let i = 0; i < 240; i++) {
-      const x = (rand() - 0.5) * 650;
-      const z = (rand() - 0.5) * 430;
+    const calSpanW = Math.max(650, track.bounds.width + 240);
+    const calSpanH = Math.max(430, track.bounds.height + 200);
+    const calCx = (track.bounds.minX + track.bounds.maxX) * 0.5;
+    const calCz = (track.bounds.minZ + track.bounds.maxZ) * 0.5;
+    for (let i = 0; i < 270; i++) {
+      const x = calCx + (rand() - 0.5) * calSpanW;
+      const z = calCz + (rand() - 0.5) * calSpanH;
       const sc = 0.78 + rand() * 0.65;
       if (!this._isSightlineClear(track, x, z, 5.2, 9.2 * sc)) continue;
       const ty = getTerrainHeight(track, x, z);
@@ -2271,13 +2459,17 @@ export class GameRenderer {
 
     // Dark Midnight Shimmering Bay Water strictly NORTH & EAST of track bounds (ZERO road overlap!)
     const waterMat = new THREE.MeshLambertMaterial({ color: 0x071e3d });
-    const waterNorth = new THREE.Mesh(new THREE.PlaneGeometry(760, 280).rotateX(-Math.PI / 2), waterMat);
-    waterNorth.position.set(20, -0.32, quayZ - 142);
+    const nWaterW = Math.max(760, track.bounds.width + 440);
+    const eWaterH = Math.max(620, track.bounds.height + 440);
+    const cx = (track.bounds.minX + track.bounds.maxX) * 0.5;
+    const cz = (track.bounds.minZ + track.bounds.maxZ) * 0.5;
+    const waterNorth = new THREE.Mesh(new THREE.PlaneGeometry(nWaterW, 280).rotateX(-Math.PI / 2), waterMat);
+    waterNorth.position.set(cx + 20, -0.32, quayZ - 142);
     group.add(waterNorth);
     this.waterMesh = waterNorth;
 
-    const waterEast = new THREE.Mesh(new THREE.PlaneGeometry(260, 620).rotateX(-Math.PI / 2), waterMat);
-    waterEast.position.set(eastX + 132, -0.32, 0);
+    const waterEast = new THREE.Mesh(new THREE.PlaneGeometry(280, eWaterH).rotateX(-Math.PI / 2), waterMat);
+    waterEast.position.set(eastX + 142, -0.32, cz);
     group.add(waterEast);
 
     // Illuminated Marina Quay Promenade + Cyan Neon Waterfront Strip cleanly north of road!
@@ -2286,12 +2478,12 @@ export class GameRenderer {
       new THREE.BoxGeometry(quayW, 2.4, 5.5),
       new THREE.MeshLambertMaterial({ color: 0x334155 })
     );
-    quayNorth.position.set(0, -0.35, quayZ);
+    quayNorth.position.set(cx, -0.35, quayZ);
     const neonQuay = new THREE.Mesh(
       new THREE.BoxGeometry(quayW, 0.35, 0.5),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
     );
-    neonQuay.position.set(0, 0.95, quayZ - 2.6);
+    neonQuay.position.set(cx, 0.95, quayZ - 2.6);
     group.add(quayNorth, neonQuay);
 
     // Illuminated Luxury Yachts moored safely out in the bay!
@@ -2616,18 +2808,21 @@ export class GameRenderer {
       }
     } else {
       // Sparkling Harbor Water strictly NORTH & EAST of track bounds (ZERO road overlap!)
-      const waterNorth = new THREE.Mesh(new THREE.PlaneGeometry(720, 260).rotateX(-Math.PI / 2), waterMat);
-      waterNorth.position.set(20, -0.32, quayZ - 132);
+      const hWaterW = Math.max(720, track.bounds.width + 440);
+      const hWaterH = Math.max(560, track.bounds.height + 440);
+      const waterNorth = new THREE.Mesh(new THREE.PlaneGeometry(hWaterW, 280).rotateX(-Math.PI / 2), waterMat);
+      waterNorth.position.set(cx + 20, -0.32, quayZ - 142);
       group.add(waterNorth);
       this.waterMesh = waterNorth;
 
-      const waterEast = new THREE.Mesh(new THREE.PlaneGeometry(240, 560).rotateX(-Math.PI / 2), waterMat);
-      waterEast.position.set(eastX + 122, -0.32, 0);
+      const waterEast = new THREE.Mesh(new THREE.PlaneGeometry(280, hWaterH).rotateX(-Math.PI / 2), waterMat);
+      waterEast.position.set(eastX + 142, -0.32, cz);
       group.add(waterEast);
 
       // Harbor Quay Wall cleanly north of track
-      const quayNorth = new THREE.Mesh(new THREE.BoxGeometry(480, 2.4, 5.5), quayMat);
-      quayNorth.position.set(0, -0.35, quayZ);
+      const hQuayW = Math.max(480, track.bounds.width + 60);
+      const quayNorth = new THREE.Mesh(new THREE.BoxGeometry(hQuayW, 2.4, 5.5), quayMat);
+      quayNorth.position.set(cx, -0.35, quayZ);
       group.add(quayNorth);
 
       // Yachts moored along the waterfront
@@ -3602,25 +3797,25 @@ export class GameRenderer {
         this.addSkidMark(rearX - rightX * 1.05, ry, rearZ - rightZ * 1.05, effHeading, rPitch);
 
         const frontSlide = car.frontSlideAmount || 0;
-        if (frontSlide > 0.24 && Math.abs(car.speed) > 12) {
+        if ((frontSlide > 0.24 || car.brakeLockup) && Math.abs(car.speed) > 12) {
           const frontX = rx + fwdX * 1.32;
           const frontZ = rz + fwdZ * 1.32;
           this.addSkidMark(frontX + rightX * 0.98, ry, frontZ + rightZ * 0.98, effHeading, rPitch);
           this.addSkidMark(frontX - rightX * 0.98, ry, frontZ - rightZ * 0.98, effHeading, rPitch);
 
-          // Crisp front-tire scrub smoke when sliding on all 4 wheels into a corner!
-          if (frontSlide > 0.42 && Math.random() < frontSlide * 0.55) {
+          // Crisp front-tire scrub / brake-lockup smoke when braking too late ("Verbremser") or 4-wheel sliding!
+          if ((car.brakeLockup && Math.random() < 0.72) || (frontSlide > 0.42 && Math.random() < frontSlide * 0.55)) {
             const outerSide = (car.driftSlipAngle || 0) < 0 ? -1 : 1; // outside front wheel bears peak load
             this.spawnParticle(
               frontX + rightX * (0.98 * outerSide) + (Math.random() - 0.5) * 0.35,
               ry + 0.30,
               frontZ + rightZ * (0.98 * outerSide) + (Math.random() - 0.5) * 0.35,
               -fwdX * 2.4 + (Math.random() - 0.5) * 2.0,
-              1.1 + Math.random() * 0.9,
+              1.15 + Math.random() * 0.95,
               -fwdZ * 2.4 + (Math.random() - 0.5) * 2.0,
-              0xe2e8f0,
-              0.32,
-              0.78
+              car.brakeLockup ? 0xf8fafc : 0xe2e8f0,
+              car.brakeLockup ? 0.42 : 0.32,
+              car.brakeLockup ? 1.05 : 0.78
             );
           }
         }
@@ -3671,6 +3866,25 @@ export class GameRenderer {
           car.surface === 'sand' ? 0.62 : 0.45,
           car.surface === 'sand' ? 1.45 : 1.0
         );
+      }
+
+      // Crisp emerald spark celebration burst when player nails a clean Apex-Hit!
+      if (car.isPlayer && car.apexHitEvent) {
+        const fwdX = Math.sin(rHeading);
+        const fwdZ = Math.cos(rHeading);
+        for (let ap = 0; ap < 5; ap++) {
+          this.spawnParticle(
+            rx - fwdX * 1.1 + (Math.random() - 0.5) * 1.4,
+            ry + 0.36,
+            rz - fwdZ * 1.1 + (Math.random() - 0.5) * 1.4,
+            -fwdX * (6 + Math.random() * 5) + (Math.random() - 0.5) * 4,
+            1.5 + Math.random() * 1.8,
+            -fwdZ * (6 + Math.random() * 5) + (Math.random() - 0.5) * 4,
+            ap % 2 === 0 ? 0x22e564 : 0x86efac,
+            0.30,
+            0.55
+          );
+        }
       }
 
       // Underbody titanium floor sparks on high-speed kerbs!
@@ -3792,7 +4006,7 @@ export class GameRenderer {
       }
     }
 
-    // Update 3D Aerodynamic Slipstream Ribbons when player is drafting a rival!
+    // Update 6 Fine Animated Aerodynamic Slipstream Air Lines streaming past the player car!
     if (playerCar && playerCar.inSlipstream && playerCar.slipstreamTargetId) {
       const targetPos = renderPosById.get(playerCar.slipstreamTargetId);
       const pPos = renderPosById.get(playerCar.id);
@@ -3803,23 +4017,27 @@ export class GameRenderer {
         const dist = Math.hypot(dx, dz);
         if (dist > 3.5) {
           this.slipstreamGroup.visible = true;
-          const midX = (pPos.x + targetPos.x) * 0.5;
-          const midY = (pPos.y + targetPos.y) * 0.5 + 0.85;
-          const midZ = (pPos.z + targetPos.z) * 0.5;
           const ang = Math.atan2(dx, dz);
-          const rightX = -Math.cos(ang);
-          const rightZ = Math.sin(ang);
-          const len = Math.max(1, dist - 3.6);
-          const pulse = 0.26 + 0.26 * Math.sin(this.animTime * 22);
-          this.slipstreamMat.opacity = pulse * (0.5 + 0.5 * playerCar.slipstreamCharge);
+          const dirX = dx / dist;
+          const dirZ = dz / dist;
+          const rightX = -dirZ;
+          const rightZ = dirX;
+          const span = Math.max(2.2, dist - 2.6);
+          const charge = Math.max(0.25, playerCar.slipstreamCharge || 0);
+          this.slipstreamMat.opacity = (0.34 + 0.36 * charge);
 
-          this.slipRibbonL.position.set(midX + rightX * 0.85, midY, midZ + rightZ * 0.85);
-          this.slipRibbonL.rotation.set(0, ang, 0);
-          this.slipRibbonL.scale.set(1, 1, len);
-
-          this.slipRibbonR.position.set(midX - rightX * 0.85, midY, midZ - rightZ * 0.85);
-          this.slipRibbonR.rotation.set(0, ang, 0);
-          this.slipRibbonR.scale.set(1, 1, len);
+          for (let i = 0; i < this.slipStreams.length; i++) {
+            const st = this.slipStreams[i];
+            const flow = (this.animTime * 2.85 + st.phase) % 1;
+            const along = (1 - flow) * span + 1.2;
+            const segLen = Math.max(1.4, span * st.lenFrac);
+            const sx = pPos.x + dirX * along + rightX * st.lat;
+            const sz = pPos.z + dirZ * along + rightZ * st.lat;
+            const sy = pPos.y + dy * (along / Math.max(1, dist)) + st.y;
+            st.mesh.position.set(sx, sy, sz);
+            st.mesh.rotation.set(0, ang, 0);
+            st.mesh.scale.set(1, 1, segLen);
+          }
         } else {
           this.slipstreamGroup.visible = false;
         }
@@ -3829,6 +4047,9 @@ export class GameRenderer {
     } else {
       this.slipstreamGroup.visible = false;
     }
+
+    // Update Dynamic Speed-Adaptive Racing Line (Green / Yellow / Red)
+    this._updateRacingLineColors(playerCar, track, extras.showRacingLine !== false, wetness);
 
     // Upload batched skid-mark GPU matrix buffer AT MOST ONCE per frame!
     if (this._skidsDirty) {
@@ -4207,6 +4428,7 @@ export class GameRenderer {
   }
 
   renderMenuBackdrop(track, dt) {
+    if (this.racingLineMesh) this.racingLineMesh.visible = false;
     this.animTime += dt;
     if (this.ferrisWheel) {
       this.ferrisWheel.rotation.z = this.animTime * 0.22;
@@ -4225,6 +4447,7 @@ export class GameRenderer {
   // ==================== CINEMATIC 3D TRACK CAMERA FLYOVER ====================
   enterFlyoverMode(options = {}) {
     const showCars = Boolean(options.showCars);
+    if (this.racingLineMesh) this.racingLineMesh.visible = false;
     this.flyoverActive = true;
     this._flyInitialized = false;
     if (this.trackGroup) this.trackGroup.visible = true;
@@ -5352,6 +5575,41 @@ function createSoftShadowTexture() {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 64, 64);
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createRacingLineTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, 64, 128);
+
+  // Subtle glowing center ribbon with sleek forward directional chevrons
+  const grad = ctx.createLinearGradient(0, 0, 64, 0);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.22, 'rgba(255,255,255,0.48)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.92)');
+  grad.addColorStop(0.78, 'rgba(255,255,255,0.48)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(14, 14, 36, 92);
+
+  // Forward-pointing racing chevron inside each tile
+  ctx.strokeStyle = 'rgba(255,255,255,0.96)';
+  ctx.lineWidth = 7;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(14, 86);
+  ctx.lineTo(32, 34);
+  ctx.lineTo(50, 86);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

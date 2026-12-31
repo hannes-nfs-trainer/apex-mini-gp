@@ -4,6 +4,7 @@ export const FIXED_DT = 1 / 60;
 
 export const RACE_LENGTH_OPTIONS = [
   { laps: 5, label: '5 Runden', desc: 'Sprint (~2 Min)' },
+  { laps: 8, label: '8 Runden', desc: 'Taktik-GP (~3,5 Min)' },
   { laps: 10, label: '10 Runden', desc: 'Grand Prix (~4–5 Min)' },
   { laps: 15, label: '15 Runden', desc: 'Ausdauer (~7 Min)' }
 ];
@@ -31,11 +32,23 @@ export const TIRE_COMPOUNDS = {
     short: 'S',
     emoji: '🔴',
     color: '#ef4444',
-    gripMul: 1.07,
+    gripMul: 1.09,
     wetGripMul: 0.56,
-    wearMul: 1.28,
+    wearMul: 1.32,
     dryHeatMul: 1.0,
-    desc: 'Max. Grip · ~2,5–3 Runden'
+    desc: 'Max. Grip · ~2–3 Runden'
+  },
+  medium: {
+    id: 'medium',
+    label: 'Medium',
+    short: 'M',
+    emoji: '🟡',
+    color: '#facc15',
+    gripMul: 1.02,
+    wetGripMul: 0.55,
+    wearMul: 0.90,
+    dryHeatMul: 1.0,
+    desc: 'Ausgewogen · ~3,5–4,5 Runden'
   },
   hard: {
     id: 'hard',
@@ -43,11 +56,11 @@ export const TIRE_COMPOUNDS = {
     short: 'H',
     emoji: '⚪',
     color: '#f8fafc',
-    gripMul: 0.96,
+    gripMul: 0.95,
     wetGripMul: 0.54,
-    wearMul: 0.62,
+    wearMul: 0.60,
     dryHeatMul: 1.0,
-    desc: 'Sehr haltbar · ~5 Runden'
+    desc: 'Sehr haltbar · ~5+ Runden'
   },
   wet: {
     id: 'wet',
@@ -55,8 +68,8 @@ export const TIRE_COMPOUNDS = {
     short: 'W',
     emoji: '🔵',
     color: '#38bdf8',
-    gripMul: 0.92,
-    wetGripMul: 1.03,
+    gripMul: 0.91,
+    wetGripMul: 1.04,
     wearMul: 0.86,
     dryHeatMul: 1.88,
     desc: 'Optimal bei Regen · überhitzt trocken'
@@ -411,18 +424,27 @@ export const PHYSICS = {
   driftBoostTier2Accel: 1.62,
   driftBoostTier2Dur: 1.70,
 
-  // Strong Slipstream + Slingshot Carryover + Manual DRS/Boost + Launch Control + Light Damage!
-  slipstreamDist: 38,
-  slipstreamWidth: 4.6,
+  // Strong Slipstream + Slingshot Carryover + ERS-Boost (MGU-K Brake Regen!) + Apex Exit Reward + Launch Control!
+  slipstreamDist: 40,
+  slipstreamWidth: 4.8,
   slipstreamSpeedBoost: 1.14,
   slipstreamAccelBoost: 1.32,
   slipstreamSlingshotDur: 1.25,
-  drsSpeedBoost: 1.18,
-  drsAccelBoost: 1.48,
+  ersStartCharge: 0.40,    // Start each race with 40% ERS ready for tactical deployment
+  ersBrakeRegenRate: 0.34, // Automatic MGU-K battery recharge under braking!
+  ersDeployDrainRate: 0.38,// Smooth continuous battery deployment on straights (~2.6s from 100%)
+  ersMinActivation: 0.18,  // Can fire ERS boost from 18% charge onward
+  drsSpeedBoost: 1.18,     // ERS top-speed boost (+18%)
+  drsAccelBoost: 1.48,     // ERS acceleration surge (+48%)
   drsDuration: 1.85,
-  launchBoostSpeed: 1.18,
-  launchBoostAccel: 1.60,
-  launchBoostDur: 1.60,
+  apexBoostDur: 1.15,      // Corner-exit traction surge when nailing the inside apex cleanly!
+  apexBoostSpeed: 1.055,
+  apexBoostAccel: 1.18,
+  apexErsBonus: 0.07,
+  tireCliffHealth: 30,     // Noticeable grip drop starting at 70% wear (<= 30% remaining tire health)
+  launchBoostSpeed: 1.20,
+  launchBoostAccel: 1.65,
+  launchBoostDur: 1.65,
   maxDamageSpeedLoss: 0.10,
 
   slopeGravityAccel: 18.0, // Subtle uphill load & thrilling downhill push!
@@ -455,14 +477,16 @@ export function loadSaveData() {
     trophies: { gold: 0, silver: 0, bronze: 0 },
     bestLaps: {},
     settings: {
-      totalLaps: 10,
+      totalLaps: 5,
       difficulty: 'auto', // 'auto' | 'easy' | 'medium' | 'pro'
       handlingMode: 'grip', // 'grip' | 'drift'
-      startCompound: 'soft', // 'soft' | 'hard' | 'wet'
+      startCompound: 'soft', // 'soft' | 'medium' | 'hard' | 'wet'
       dynamicWeather: true,
       qualifyingEnabled: false,
       pitStopsEnabled: true,
-      autoGas: false,
+      autoGas: true,
+      dynamicRacingLine: true,
+      carHudRings: true,
       steerSensitivity: 100, // 40..130 (%) player steering multiplier on calm base
       touchButtonSize: 100,  // 70..145 (%) mobile touch control scale
       cameraDistance: 100,   // 55..135 (%) camera distance scale (smaller = closer/bigger car!)

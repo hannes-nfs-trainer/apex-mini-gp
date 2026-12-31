@@ -1,4 +1,4 @@
-const CACHE_NAME = 'apex-mini-gp-v68';
+const CACHE_NAME = 'apex-mini-gp-v69';
 const STATIC_ASSETS = [
   './vendor/three.module.min.js',
   './icons/icon-180.png',
@@ -13,6 +13,8 @@ const APP_ASSETS = [
   './css/style.css',
   './js/config.js',
   './js/tracks.js',
+  './js/racingLine.js',
+  './js/pitMinigame.js',
   './js/physics.js',
   './js/ai.js',
   './js/ghost.js',

@@ -16,6 +16,7 @@ import {
 import { TRACK_DEFS } from './tracks.js';
 
 const PIT_RING_CIRCUMFERENCE = 2 * Math.PI * 36;
+const ERS_RING_CIRCUMFERENCE = 2 * Math.PI * 21;
 
 const SETUP_SLIDER_DEFS = [
   { key: 'downforce',  icon: '🪽', title: 'Flügel & Abtrieb',  left: 'Top-Speed (Monza)',    right: 'Kurven-Grip (Monaco)' },
@@ -41,11 +42,15 @@ export class UIController {
       tapDriftLatch: false,
       boostPointerId: null
     };
-    this.autoGas = false;
+    this.autoGas = true;
     this.countdownLaunchMode = false;
     this._ignoreGasPointerId = null;
     this.pitStopsEnabled = true;
-    this.totalLaps = 10;
+    this.totalLaps = 5;
+    this._pitMinigameActive = false;
+    this._carFeedbackText = '';
+    this._carFeedbackKind = '';
+    this._carFeedbackTimer = 0;
     this._trackSvgCache = new Map();
     this._trackGeomCache = new Map();
     this._previewTrackId = null;
@@ -119,6 +124,10 @@ export class UIController {
       pillPitstops: document.getElementById('pill-pitstops'),
       toggleAutogas: document.getElementById('toggle-autogas'),
       pillAutogas: document.getElementById('pill-autogas'),
+      toggleRacingline: document.getElementById('toggle-racingline'),
+      pillRacingline: document.getElementById('pill-racingline'),
+      toggleCarhud: document.getElementById('toggle-carhud'),
+      pillCarhud: document.getElementById('pill-carhud'),
       toggleSound: document.getElementById('toggle-sound'),
       pillSound: document.getElementById('pill-sound'),
       btnSoundReset: document.getElementById('btn-sound-reset'),
@@ -142,6 +151,8 @@ export class UIController {
       pillPauseDriftmode: document.getElementById('pill-pause-driftmode'),
       btnPauseAutogas: document.getElementById('btn-pause-autogas'),
       pillPauseAutogas: document.getElementById('pill-pause-autogas'),
+      btnPauseRacingline: document.getElementById('btn-pause-racingline'),
+      pillPauseRacingline: document.getElementById('pill-pause-racingline'),
       soundSliders: {
         masterVolume: {
           menu: document.getElementById('slider-vol-master'),
@@ -216,6 +227,7 @@ export class UIController {
       gaugeTiresWrap: document.getElementById('gauge-tires-wrap'),
       gaugeFuelWrap: document.getElementById('gauge-fuel-wrap'),
       gaugeDrsWrap: document.getElementById('gauge-drs-wrap'),
+      hudDrsLabel: document.getElementById('hud-drs-label'),
       hudDrsPct: document.getElementById('hud-drs-pct'),
       hudDrsBar: document.getElementById('hud-drs-bar'),
       hudDriftBadge: document.getElementById('hud-drift-badge'),
@@ -243,7 +255,29 @@ export class UIController {
       pitCompoundPicker: document.getElementById('pit-compound-picker'),
       pitCompBtns: Array.from(document.querySelectorAll('#pit-comp-btns .pit-comp-btn')),
 
+      carMiniHud: document.getElementById('car-mini-hud'),
+      carMiniFeedback: document.getElementById('car-mini-feedback'),
+      carMiniTireRow: document.getElementById('car-mini-tire-row'),
+      carMiniComp: document.getElementById('car-mini-comp'),
+      carMiniTireFill: document.getElementById('car-mini-tire-fill'),
+      carMiniErsRow: document.getElementById('car-mini-ers-row'),
+      carMiniErsFill: document.getElementById('car-mini-ers-fill'),
+
+      pitMinigameOverlay: document.getElementById('pit-minigame-overlay'),
+      pitMgTitle: document.getElementById('pit-mg-title'),
+      pitMgPips: [
+        document.getElementById('pit-mg-pip-0'),
+        document.getElementById('pit-mg-pip-1')
+      ],
+      pitMgTime: document.getElementById('pit-mg-time'),
+      pitMgGood: document.getElementById('pit-mg-good'),
+      pitMgSweet: document.getElementById('pit-mg-sweet'),
+      pitMgCursor: document.getElementById('pit-mg-cursor'),
+      pitMgHint: document.getElementById('pit-mg-hint'),
+      btnPitMgTap: document.getElementById('btn-pit-mg-tap'),
+
       minimapCanvas: document.getElementById('minimap-canvas'),
+      btnHudLine: document.getElementById('btn-hud-line'),
       btnHudMute: document.getElementById('btn-hud-mute'),
       btnHudPause: document.getElementById('btn-hud-pause'),
 
@@ -255,6 +289,15 @@ export class UIController {
       touchGasDot: document.getElementById('touch-gas-dot'),
       touchBrakeBtn: document.getElementById('touch-brake-btn'),
       touchBoostBtn: document.getElementById('touch-boost-btn'),
+      touchErsRing: document.getElementById('touch-ers-ring'),
+
+      qualiGridOverlay: document.getElementById('quali-grid-overlay'),
+      qualiGridKicker: document.getElementById('quali-grid-kicker'),
+      qualiGridTitle: document.getElementById('quali-grid-title'),
+      qualiGridChip: document.getElementById('quali-grid-chip'),
+      qualiGridTbody: document.getElementById('quali-grid-tbody'),
+      btnQualiMenu: document.getElementById('btn-quali-menu'),
+      btnQualiStartRace: document.getElementById('btn-quali-start-race'),
 
       pauseOverlay: document.getElementById('pause-overlay'),
       pauseSubtitle: document.getElementById('pause-subtitle'),
@@ -534,6 +577,54 @@ export class UIController {
       this.els.btnPauseAutogas.addEventListener('click', () => {
         this.cb.onUnlockAudio();
         this.cb.onToggleSetting('autoGas');
+      });
+    }
+
+    if (this.els.toggleRacingline) {
+      this.els.toggleRacingline.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        this.cb.onToggleSetting('dynamicRacingLine');
+      });
+    }
+    if (this.els.btnPauseRacingline) {
+      this.els.btnPauseRacingline.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        this.cb.onToggleSetting('dynamicRacingLine');
+      });
+    }
+    if (this.els.btnHudLine) {
+      this.els.btnHudLine.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onToggleRacingLine) this.cb.onToggleRacingLine();
+        else this.cb.onToggleSetting('dynamicRacingLine');
+      });
+    }
+    if (this.els.toggleCarhud) {
+      this.els.toggleCarhud.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        this.cb.onToggleSetting('carHudRings');
+      });
+    }
+
+    // Pit-Stop Timing Minigame instant pointerdown handler (zero 300ms click delay on mobile!)
+    const triggerPitTap = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.cb.onUnlockAudio();
+      if (this.cb.onPitTimingTap) this.cb.onPitTimingTap();
+    };
+    if (this.els.pitMinigameOverlay) {
+      this.els.pitMinigameOverlay.addEventListener('pointerdown', triggerPitTap, { passive: false });
+    }
+
+    // Qualifying Starting Grid buttons
+    if (this.els.btnQualiMenu) {
+      this.els.btnQualiMenu.addEventListener('click', () => this.cb.onReturnToMenu());
+    }
+    if (this.els.btnQualiStartRace) {
+      this.els.btnQualiStartRace.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        if (this.cb.onStartRaceFromQuali) this.cb.onStartRaceFromQuali();
       });
     }
 
@@ -1018,9 +1109,20 @@ export class UIController {
           break;
         case 'Space':
         case 'KeyE':
+          if (down && !e.repeat && this._pitMinigameActive && this.cb.onPitTimingTap) {
+            e.preventDefault();
+            this.cb.onPitTimingTap();
+            return;
+          }
           this.keyState.boost = down;
           if (e.code === 'Space') e.preventDefault();
           break;
+        case 'KeyL':
+          if (down && !e.repeat) {
+            if (this.cb.onToggleRacingLine) this.cb.onToggleRacingLine();
+            else this.cb.onToggleSetting('dynamicRacingLine');
+          }
+          return;
         case 'ShiftLeft':
         case 'ShiftRight':
           this.keyState.drift = down;
@@ -1037,6 +1139,16 @@ export class UIController {
           if (down && !e.repeat) this.cb.onTogglePause();
           return;
         case 'Enter':
+          if (down && !e.repeat && this._pitMinigameActive && this.cb.onPitTimingTap) {
+            e.preventDefault();
+            this.cb.onPitTimingTap();
+            return;
+          }
+          if (down && !e.repeat && this.els.qualiGridOverlay && !this.els.qualiGridOverlay.classList.contains('hidden')) {
+            e.preventDefault();
+            if (this.cb.onStartRaceFromQuali) this.cb.onStartRaceFromQuali();
+            return;
+          }
           if (down && !e.repeat && this.els.trackPreviewOverlay && !this.els.trackPreviewOverlay.classList.contains('hidden')) {
             e.preventDefault();
             this._confirmTrackPreview();
@@ -1094,6 +1206,16 @@ export class UIController {
 
   isLaunchGasPressed() {
     return Boolean(this.keyState.gas || this.touchState.gasPointerId !== null);
+  }
+
+  isLaunchBoostPressed() {
+    return Boolean(this.keyState.boost || this.touchState.boostPointerId !== null);
+  }
+
+  triggerCarFeedback(kind, text) {
+    this._carFeedbackKind = kind || 'apex';
+    this._carFeedbackText = text || '';
+    this._carFeedbackTimer = 1.15;
   }
 
   _syncInputState() {
@@ -1423,6 +1545,8 @@ export class UIController {
     const g = this._getTrackSvgGeom(t);
     const brCount = Array.isArray(t.branches) ? t.branches.length : 0;
     const isTT = this.playMode === 'timetrial';
+    const isWeekend = this.playMode === 'weekend';
+    const weekendLaps = this.totalLaps <= 8 ? this.totalLaps : 5;
     const best = this._lastSaveData?.bestLaps?.[t.id];
     const kmVal = g ? ((g.worldLen * 1.45) / 1000).toFixed(2).replace('.', ',') : '—';
 
@@ -1431,6 +1555,8 @@ export class UIController {
     if (this.els.tpKicker) {
       this.els.tpKicker.textContent = isTT
         ? '⏱️ ZEITFAHREN · STRECKEN-KARTE'
+        : isWeekend
+        ? `🏁 RENNWÖCHENENDE · Q1 + ${weekendLaps} RUNDEN`
         : `EINZELRENNEN · ${this.totalLaps} RUNDEN`;
     }
     if (this.els.tpTitle) this.els.tpTitle.textContent = `${t.flag ? t.flag + ' ' : ''}${t.name}`;
@@ -1446,7 +1572,11 @@ export class UIController {
       this.els.tpStatBest.textContent = best ? `${isTT ? '👻 ' : ''}${formatTime(best)}` : '—';
     }
     if (this.els.btnTpStart) {
-      this.els.btnTpStart.textContent = isTT ? '⏱️ Zeitfahren starten' : '🏁 Rennen starten';
+      this.els.btnTpStart.textContent = isTT
+        ? '⏱️ Zeitfahren starten'
+        : isWeekend
+        ? `🏁 Qualifying + ${weekendLaps} Rd starten`
+        : '🏁 Rennen starten';
     }
     this.els.trackPreviewOverlay.classList.remove('hidden');
   }
@@ -1465,6 +1595,8 @@ export class UIController {
     this.closeTrackPreview();
     if (this.playMode === 'timetrial' && this.cb.onStartTimeTrial) {
       this.cb.onStartTimeTrial(id);
+    } else if (this.playMode === 'weekend' && this.cb.onStartWeekend) {
+      this.cb.onStartWeekend(id);
     } else {
       this.cb.onStartSingleRace(id);
     }
@@ -1636,6 +1768,27 @@ export class UIController {
     }
     if (this.els.touchGasBtn) {
       this.els.touchGasBtn.classList.toggle('auto-active', settings.autoGas);
+    }
+
+    const lineOn = settings.dynamicRacingLine !== false;
+    if (this.els.toggleRacingline) {
+      this.els.toggleRacingline.classList.toggle('active', lineOn);
+      this.els.pillRacingline.textContent = lineOn ? 'AN' : 'AUS';
+    }
+    if (this.els.btnPauseRacingline) {
+      this.els.btnPauseRacingline.classList.toggle('active', lineOn);
+    }
+    if (this.els.pillPauseRacingline) {
+      this.els.pillPauseRacingline.textContent = lineOn ? 'AN' : 'AUS';
+    }
+    if (this.els.btnHudLine) {
+      this.els.btnHudLine.classList.toggle('active-line', lineOn);
+    }
+
+    const carHudOn = settings.carHudRings !== false;
+    if (this.els.toggleCarhud) {
+      this.els.toggleCarhud.classList.toggle('active', carHudOn);
+      this.els.pillCarhud.textContent = carHudOn ? 'AN' : 'AUS';
     }
 
     const soundOn = settings.soundEnabled !== false;
@@ -1946,6 +2099,9 @@ export class UIController {
     this.els.hud.classList.toggle('hidden', screen !== 'race' && screen !== 'pause');
     this.els.pauseOverlay.classList.toggle('hidden', screen !== 'pause');
     this.els.resultsOverlay.classList.toggle('hidden', screen !== 'results');
+    if (this.els.qualiGridOverlay) {
+      this.els.qualiGridOverlay.classList.toggle('hidden', screen !== 'quali_grid');
+    }
     this.els.garageOverlay.classList.toggle('hidden', screen !== 'garage');
     this.els.podiumOverlay.classList.toggle('hidden', screen !== 'podium');
     if (this.els.flyoverOverlay) {
@@ -1956,8 +2112,11 @@ export class UIController {
     }
     this.closeTrackPreview();
     if (screen !== 'race') {
+      this._pitMinigameActive = false;
       this.els.pitRingOverlay.classList.add('hidden');
       if (this.els.pitCompoundPicker) this.els.pitCompoundPicker.classList.add('hidden');
+      if (this.els.pitMinigameOverlay) this.els.pitMinigameOverlay.classList.add('hidden');
+      if (this.els.carMiniHud) this.els.carMiniHud.classList.add('hidden');
       if (this.els.launchBarWrap) this.els.launchBarWrap.classList.add('hidden');
     }
   }
@@ -2132,26 +2291,37 @@ export class UIController {
     }
 
     if (this.els.launchLabel) {
-      if (launchState.overRevHold) {
+      if (launchState.falseStart) {
+        this.els.launchLabel.textContent = '⚠️ FRÜHSTART! WHEELSPIN-STRAFE!';
+        this.els.launchLabel.style.color = '#fb7185';
+      } else if (launchState.overRevHold) {
         this.els.launchLabel.textContent = '⚠ NICHT HALTEN · IM TAKT TIPPEN!';
         this.els.launchLabel.style.color = '#fb7185';
       } else if (isRed) {
         this.els.launchLabel.textContent = '⚠ ÜBERDREHT! KURZ WARTEN!';
         this.els.launchLabel.style.color = '#fb7185';
+      } else if (launchState.allFiveLit && isReady) {
+        this.els.launchLabel.textContent = '🔥 ALLE 5 ROT · BEREIT FÜR LIGHTS OUT!';
+        this.els.launchLabel.style.color = '#4ade80';
       } else if (isReady) {
-        this.els.launchLabel.textContent = '🚀 PERFEKTER TAKT · HALTEN!';
+        this.els.launchLabel.textContent = '🚀 PERFEKTE DREHZAHL · HALTEN!';
         this.els.launchLabel.style.color = '#4ade80';
       } else if (inGreen) {
-        this.els.launchLabel.textContent = '✓ GRÜNER BEREICH · WEITER TIPPEN!';
+        this.els.launchLabel.textContent = '✓ GRÜNER BEREICH · LIGHTS OUT ABWARTEN!';
         this.els.launchLabel.style.color = '#86efac';
       } else {
-        this.els.launchLabel.textContent = '🚀 GAS IM TAKT ANTIPPEN!';
-        this.els.launchLabel.style.color = '#f1f5f9';
+        this.els.launchLabel.textContent = launchState.allFiveLit
+          ? '👀 ACHTUNG: LIGHTS OUT JEDERZEIT!'
+          : '🚀 GAS IM TAKT ANTIPPEN!';
+        this.els.launchLabel.style.color = launchState.allFiveLit ? '#fde047' : '#f1f5f9';
       }
     }
 
     if (this.els.launchSub) {
-      if (launchState.lastCue === 'hold') {
+      if (launchState.falseStart || launchState.lastCue === 'early') {
+        this.els.launchSub.textContent = 'Zu früh gestartet! Warte bis alle 5 Lichter ausgehen!';
+        this.els.launchSub.style.color = '#fca5a5';
+      } else if (launchState.lastCue === 'hold') {
         this.els.launchSub.textContent = 'Gas kurz loslassen & rhythmisch tippen!';
         this.els.launchSub.style.color = '#fca5a5';
       } else if (launchState.lastCue === 'fast') {
@@ -2160,13 +2330,16 @@ export class UIController {
       } else if (launchState.lastCue === 'slow') {
         this.els.launchSub.textContent = 'Etwas zügiger im Takt tippen!';
         this.els.launchSub.style.color = '#fde047';
+      } else if (launchState.allFiveLit) {
+        this.els.launchSub.textContent = 'Zufallszeit läuft · Bei Lichter-Aus sofort reagieren!';
+        this.els.launchSub.style.color = '#fde047';
       } else if (launchState.lastCue === 'good' && inGreen) {
         this.els.launchSub.textContent = isReady
-          ? 'Optimaler Rhythmus! Bis Grün im Takt bleiben'
+          ? 'Optimaler Rhythmus! Bis Lights Out im Grünen bleiben'
           : `Guter Abstand! (${Math.min(3, goodTaps)}/3 Takt-Treffer)`;
         this.els.launchSub.style.color = '#86efac';
       } else {
-        this.els.launchSub.textContent = 'Alle ~0,5s antippen · Im Grünen halten!';
+        this.els.launchSub.textContent = 'Grünen Bereich halten oder bei Lights Out reagieren!';
         this.els.launchSub.style.color = '#94a3b8';
       }
     }
@@ -2188,12 +2361,14 @@ export class UIController {
     this.els.pauseSubtitle.textContent = `${prefix}${track.name} · ${totalLaps} Runden`;
   }
 
-  updateStartLights(litCount, isGo, visible) {
+  updateStartLights(litCount, isGo, visible, isLightsOut = false) {
     this.els.startLights.classList.toggle('hidden', !visible);
     if (!visible) return;
+    this.els.startLights.classList.toggle('is-lights-out', Boolean(isLightsOut));
     this.els.lightDots.forEach((dot, idx) => {
-      dot.classList.toggle('red', !isGo && idx < litCount);
-      dot.classList.toggle('green', isGo);
+      dot.classList.toggle('red', !isGo && !isLightsOut && idx < litCount);
+      dot.classList.toggle('green', Boolean(isGo && !isLightsOut));
+      dot.classList.toggle('lights-out', Boolean(isLightsOut));
     });
   }
 
@@ -2231,8 +2406,37 @@ export class UIController {
     const mode = extras.sessionMode || 'race'; // 'race' | 'timetrial' | 'qualifying'
     const weather = extras.weather || null;
     const ghostData = extras.ghostData || null;
+    const pitMg = extras.pitMinigame || null;
+    const showCarHud = extras.showCarHud !== false;
 
-    // Keep floating world-space Pit Ring smoothly anchored at full 60 FPS during active servicing!
+    // 1) Interactive F1 Pit-Stop Timing Minigame UI (60 FPS silky cursor sweep!)
+    this._updatePitMinigameUI(pitMg);
+
+    // 2) Subtle Diegetic Mini-HUD directly beside Player Car (Tire + ERS + Apex/Understeer feedback)
+    if (this._carFeedbackTimer > 0) {
+      this._carFeedbackTimer = Math.max(0, this._carFeedbackTimer - dt);
+    }
+    if (this.els.carMiniHud) {
+      const showMini = Boolean(showCarHud && playerCar && playerCar.pitState === 'none' && !playerCar.finished);
+      this.els.carMiniHud.classList.toggle('hidden', !showMini);
+      if (showMini) {
+        const sp = renderer.projectToScreen(playerCar.x, (playerCar.y || 0) + 0.35, playerCar.z);
+        this.els.carMiniHud.style.transform = `translate3d(${sp.x.toFixed(1)}px, ${(sp.y + 28).toFixed(1)}px, 0) translateX(-50%)`;
+        if (this.els.carMiniTireRow) {
+          this.els.carMiniTireRow.classList.toggle('hidden', !(this.pitStopsEnabled && mode === 'race'));
+        }
+        if (this.els.carMiniFeedback) {
+          const showFb = this._carFeedbackTimer > 0 && Boolean(this._carFeedbackText);
+          this.els.carMiniFeedback.classList.toggle('hidden', !showFb);
+          if (showFb) {
+            this.els.carMiniFeedback.textContent = this._carFeedbackText;
+            this.els.carMiniFeedback.className = `car-mini-feedback is-${this._carFeedbackKind}`;
+          }
+        }
+      }
+    }
+
+    // 3) Keep floating world-space Pit Ring smoothly anchored at full 60 FPS during active servicing!
     if (playerCar && playerCar.pitState === 'servicing') {
       const pitDur = playerCar.pitDuration || PHYSICS.pitStopDuration;
       const prog = Math.max(0, Math.min(1, playerCar.pitTimer / pitDur));
@@ -2345,32 +2549,58 @@ export class UIController {
     const kmhStr = String(Math.round(Math.max(0, playerCar.speed) * PHYSICS.displayKmhScale));
     if (c.kmhStr !== kmhStr) { c.kmhStr = kmhStr; this.els.hudSpeed.textContent = kmhStr; }
 
-    // DRS / Manual Boost Gauge & Touch Boost Button glow!
-    const drsPct = Math.round((playerCar.drsCharge || 0) * 100);
-    const drsReady = drsPct >= 30 && (playerCar.drsActiveTimer || 0) <= 0;
-    const drsActive = (playerCar.drsActiveTimer || 0) > 0;
+    // ERS-Boost Gauge (auto MGU-K brake regen + thumb tap deploy!) & Live Touch ERS Ring
+    const ersFrac = Math.max(0, Math.min(1, playerCar.drsCharge || 0));
+    const drsPct = Math.round(ersFrac * 100);
+    const ersMinPct = Math.round((PHYSICS.ersMinActivation ?? 0.18) * 100);
+    const drsActive = Boolean(playerCar.drsActive || (playerCar.drsActiveTimer || 0) > 0);
+    const ersHarvesting = Boolean(playerCar.ersHarvesting && !drsActive && drsPct < 100);
+    const drsReady = drsPct >= ersMinPct && !drsActive;
     if (this.els.hudDrsPct) {
-      const drsTxt = drsActive ? 'AKTIV!' : `${drsPct}%`;
+      const drsLbl = drsActive ? '⚡ AN' : ersHarvesting ? '🔋 +' : '⚡ ERS';
+      if (this.els.hudDrsLabel && c.drsLbl !== drsLbl) {
+        c.drsLbl = drsLbl;
+        this.els.hudDrsLabel.textContent = drsLbl;
+      }
+      const drsTxt = `${drsPct}%`;
       if (c.drsTxt !== drsTxt) { c.drsTxt = drsTxt; this.els.hudDrsPct.textContent = drsTxt; }
-      const drsW = `${drsActive ? 100 : drsPct}%`;
+      const drsW = `${drsPct}%`;
       if (c.drsW !== drsW) { c.drsW = drsW; this.els.hudDrsBar.style.width = drsW; }
       this.els.gaugeDrsWrap.classList.toggle('ready', drsReady);
       this.els.gaugeDrsWrap.classList.toggle('active', drsActive);
+      this.els.gaugeDrsWrap.classList.toggle('harvesting', ersHarvesting);
     }
     if (this.els.touchBoostBtn) {
       this.els.touchBoostBtn.classList.toggle('ready', drsReady || drsActive);
       this.els.touchBoostBtn.classList.toggle('active', drsActive);
+      this.els.touchBoostBtn.classList.toggle('harvesting', ersHarvesting);
+      if (this.els.touchErsRing) {
+        const dashOff = (ERS_RING_CIRCUMFERENCE * (1 - ersFrac)).toFixed(1);
+        if (c.ersRingOff !== dashOff) {
+          c.ersRingOff = dashOff;
+          this.els.touchErsRing.style.strokeDashoffset = dashOff;
+        }
+      }
+    }
+    if (this.els.carMiniErsFill) {
+      const miniErsW = `${drsPct}%`;
+      if (c.miniErsW !== miniErsW) { c.miniErsW = miniErsW; this.els.carMiniErsFill.style.width = miniErsW; }
+      this.els.carMiniErsFill.classList.toggle('harvesting', ersHarvesting);
+      this.els.carMiniErsFill.classList.toggle('active', drsActive);
     }
 
-    // Active DRS, Launch, Drift Charge, Drift Boost & Slipstream Slingshot Badge (diff-cached -> zero idle DOM writes!)
+    // Active ERS, Apex, Launch, Drift Charge, Drift Boost & Slipstream Slingshot Badge (diff-cached -> zero idle DOM writes!)
     let badgeText = '';
     let badgeClass = '';
     if (drsActive) {
       badgeClass = 'boost-super';
-      badgeText = '⚡ DRS BOOST AKTIV +18%!';
+      badgeText = `⚡ ERS BOOST AKTIV (${drsPct}%)`;
     } else if ((playerCar.launchBoostTimer || 0) > 0) {
       badgeClass = 'boost-super';
-      badgeText = '🚀 LAUNCH CONTROL BOOST!';
+      badgeText = '🚀 RAKETENSTART BOOST!';
+    } else if ((playerCar.apexBoostTimer || 0) > 0.35) {
+      badgeClass = 'boost-apex';
+      badgeText = '🎯 PERFECT APEX · EXIT BOOST!';
     } else if (playerCar.driftBoostTimer > 0) {
       const bonusPct = Math.round(14 + (playerCar.driftBoostPower || 0) * 21);
       if (playerCar.driftBoostTier >= 3) {
@@ -2412,7 +2642,7 @@ export class UIController {
     if (c.badgeKey !== badgeKey) {
       c.badgeKey = badgeKey;
       const badge = this.els.hudDriftBadge;
-      badge.classList.remove('boost-super', 'boost-ultra', 'boost-slip');
+      badge.classList.remove('boost-super', 'boost-ultra', 'boost-slip', 'boost-apex');
       if (badgeText) {
         badge.classList.remove('hidden');
         if (badgeClass) badge.classList.add(badgeClass);
@@ -2432,16 +2662,26 @@ export class UIController {
         this.els.hudCompTag.textContent = comp.short;
         this.els.hudCompTag.className = `comp-tag comp-${comp.id}`;
       }
+      const cliffPct = PHYSICS.tireCliffHealth ?? 30;
       const tireTxt = `${tire}%`;
       if (c.tireTxt !== tireTxt) {
         c.tireTxt = tireTxt;
         this.els.hudTirePct.textContent = tireTxt;
         this.els.hudTireBar.style.width = tireTxt;
       }
-      const tireCol = tire < 25 ? '#ff3b30' : comp.color;
+      const tireCol = tire <= cliffPct ? '#ff3b30' : comp.color;
       if (c.tireCol !== tireCol) { c.tireCol = tireCol; this.els.hudTireBar.style.backgroundColor = tireCol; }
-      this.els.gaugeTiresWrap.classList.toggle('low', tire < 35 && tire >= 25);
-      this.els.gaugeTiresWrap.classList.toggle('critical', tire < 25);
+      this.els.gaugeTiresWrap.classList.toggle('low', tire < 42 && tire > cliffPct);
+      this.els.gaugeTiresWrap.classList.toggle('critical', tire <= cliffPct);
+      if (this.els.carMiniTireFill) {
+        this.els.carMiniTireFill.style.width = tireTxt;
+        this.els.carMiniTireFill.style.backgroundColor = tireCol;
+      }
+      if (this.els.carMiniComp && c.miniCompId !== comp.id) {
+        c.miniCompId = comp.id;
+        this.els.carMiniComp.textContent = comp.short;
+        this.els.carMiniComp.className = `car-mini-dot comp-${comp.id}`;
+      }
       const tBurn =
         playerCar.tireDrainNorm > 0.65 ? '▼▼▼' : playerCar.tireDrainNorm > 0.35 ? '▼▼' : playerCar.tireDrainNorm > 0.14 ? '▼' : '';
       if (c.tBurn !== tBurn) { c.tBurn = tBurn; this.els.hudTireBurn.textContent = tBurn; }
@@ -2475,10 +2715,10 @@ export class UIController {
         alertText = 'TANK LEER · ABSCHLEPPWAGEN!';
       } else if (playerCar.tiresRuined) {
         alertText = onFinalLap ? '🛞 REIFEN KAPUTT · ZIEL LINIE!' : '🛞 REIFEN KAPUTT · SPEED-LIMIT!';
-      } else if (!onFinalLap && (tire < 25 || fuel < 25)) {
-        alertWarnOrange = tire >= 14 && fuel >= 14;
+      } else if (!onFinalLap && (tire <= cliffPct || fuel < 25)) {
+        alertWarnOrange = tire > 15 && fuel >= 14;
         alertText =
-          tire < 25 && fuel < 25 ? 'BOX! REIFEN & TANK' : tire < 25 ? 'BOX! REIFEN <25%' : 'BOX! BENZIN <25%';
+          tire <= cliffPct && fuel < 25 ? 'BOX! REIFEN & TANK' : tire <= cliffPct ? 'BOX! REIFEN >70% ABBAU' : 'BOX! BENZIN <25%';
       }
       const alertKey = `${alertWarnOrange ? 1 : 0}|${alertText}`;
       if (c.alertKey !== alertKey) {
@@ -2509,6 +2749,101 @@ export class UIController {
     }
 
     this._drawMinimap(track, cars);
+  }
+
+  _updatePitMinigameUI(pitMg) {
+    const el = this.els.pitMinigameOverlay;
+    if (!el) return;
+    const isActive = Boolean(pitMg && pitMg.active);
+    this._pitMinigameActive = isActive && !pitMg.finished;
+    el.classList.toggle('hidden', !isActive);
+    if (!isActive) return;
+
+    if (this.els.pitMgTitle) {
+      this.els.pitMgTitle.textContent = pitMg.finished ? (pitMg.summaryText || '✅ STOPP FERTIG!') : pitMg.label;
+    }
+    if (this.els.pitMgTime) {
+      this.els.pitMgTime.textContent = `${pitMg.computedDuration.toFixed(1).replace('.', ',')}s`;
+    }
+    if (this.els.pitMgHint) {
+      this.els.pitMgHint.textContent = pitMg.finished
+        ? 'Crew senkt das Auto ab — gleich geht es los!'
+        : pitMg.hint;
+    }
+    if (this.els.pitMgPips) {
+      this.els.pitMgPips.forEach((pip, idx) => {
+        if (!pip) return;
+        const r = pitMg.results[idx];
+        pip.className = `pit-mg-pip${r ? ` grade-${r}` : idx === pitMg.stepIndex && !pitMg.finished ? ' active' : ''}`;
+      });
+    }
+
+    const sweetL = Math.max(0, (pitMg.sweetCenter - pitMg.sweetHalf) * 100);
+    const sweetW = Math.min(100 - sweetL, pitMg.sweetHalf * 200);
+    const goodL = Math.max(0, (pitMg.sweetCenter - pitMg.goodHalf) * 100);
+    const goodW = Math.min(100 - goodL, pitMg.goodHalf * 200);
+
+    if (this.els.pitMgGood) {
+      this.els.pitMgGood.style.left = `${goodL.toFixed(1)}%`;
+      this.els.pitMgGood.style.width = `${goodW.toFixed(1)}%`;
+    }
+    if (this.els.pitMgSweet) {
+      this.els.pitMgSweet.style.left = `${sweetL.toFixed(1)}%`;
+      this.els.pitMgSweet.style.width = `${sweetW.toFixed(1)}%`;
+    }
+    if (this.els.pitMgCursor) {
+      this.els.pitMgCursor.style.left = `${(pitMg.cursor * 100).toFixed(1)}%`;
+    }
+    if (this.els.btnPitMgTap) {
+      this.els.btnPitMgTap.disabled = Boolean(pitMg.finished);
+      this.els.btnPitMgTap.textContent = pitMg.finished ? '✓ FERTIG' : '⚡ JETZT!';
+    }
+    el.classList.toggle('is-finished', Boolean(pitMg.finished));
+    el.classList.toggle('flash-perfect', pitMg.feedbackTimer > 0 && pitMg.lastGrade === 'perfect');
+    el.classList.toggle('flash-good', pitMg.feedbackTimer > 0 && pitMg.lastGrade === 'good');
+    el.classList.toggle('flash-miss', pitMg.feedbackTimer > 0 && pitMg.lastGrade === 'miss');
+  }
+
+  showQualiGrid(qualiData, track) {
+    if (!this.els.qualiGridOverlay || !qualiData) return;
+    const prefix = track.flag ? `${track.flag} ` : '';
+    if (this.els.qualiGridKicker) {
+      this.els.qualiGridKicker.textContent = qualiData.isWeekend
+        ? `RENNWÖCHENENDE · ONE-SHOT QUALIFYING`
+        : `ONE-SHOT QUALIFYING · STARTAUFSTELLUNG`;
+    }
+    if (this.els.qualiGridTitle) {
+      this.els.qualiGridTitle.textContent = `${prefix}${track.name} · Startplatz P${qualiData.playerPos}`;
+    }
+    if (this.els.qualiGridChip) {
+      this.els.qualiGridChip.textContent = qualiData.playerPos === 1
+        ? `🥇 POLE POSITION · ${formatTime(qualiData.playerLapTime)}`
+        : `⏱️ Deine Runde: ${formatTime(qualiData.playerLapTime)}`;
+    }
+    if (this.els.btnQualiStartRace) {
+      this.els.btnQualiStartRace.textContent = `🏁 Rennen starten (${qualiData.raceLaps} Rd) ▶`;
+    }
+    if (this.els.qualiGridTbody) {
+      this.els.qualiGridTbody.innerHTML = '';
+      qualiData.entries.forEach((entry, idx) => {
+        const tr = document.createElement('tr');
+        if (entry.driver.isPlayer) tr.className = 'is-player';
+        const gap = idx === 0 ? 'POLE' : `+${(entry.time - qualiData.poleTime).toFixed(2)}s`;
+        tr.innerHTML = `
+          <td><b>P${idx + 1}</b></td>
+          <td>
+            <div class="driver-cell">
+              <span class="color-swatch" style="background:${entry.driver.color}"></span>
+              <span>${entry.driver.name}</span>
+            </div>
+          </td>
+          <td>${formatTime(entry.time)}</td>
+          <td>${gap}</td>
+        `;
+        this.els.qualiGridTbody.appendChild(tr);
+      });
+    }
+    this.showScreen('quali_grid');
   }
 
   _ensureStaticMinimap(track) {

@@ -13,21 +13,23 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=68">
+  <link rel="stylesheet" href="./css/style.css?v=69">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=68",
-        "./js/tracks.js": "./js/tracks.js?v=68",
-        "./js/physics.js": "./js/physics.js?v=68",
-        "./js/ai.js": "./js/ai.js?v=68",
-        "./js/ghost.js": "./js/ghost.js?v=68",
-        "./js/renderer.js": "./js/renderer.js?v=68",
-        "./js/audio.js": "./js/audio.js?v=68",
-        "./js/championship.js": "./js/championship.js?v=68",
-        "./js/ui.js": "./js/ui.js?v=68",
-        "./js/main.js": "./js/main.js?v=68"
+        "./js/config.js": "./js/config.js?v=69",
+        "./js/tracks.js": "./js/tracks.js?v=69",
+        "./js/racingLine.js": "./js/racingLine.js?v=69",
+        "./js/pitMinigame.js": "./js/pitMinigame.js?v=69",
+        "./js/physics.js": "./js/physics.js?v=69",
+        "./js/ai.js": "./js/ai.js?v=69",
+        "./js/ghost.js": "./js/ghost.js?v=69",
+        "./js/renderer.js": "./js/renderer.js?v=69",
+        "./js/audio.js": "./js/audio.js?v=69",
+        "./js/championship.js": "./js/championship.js?v=69",
+        "./js/ui.js": "./js/ui.js?v=69",
+        "./js/main.js": "./js/main.js?v=69"
       }
     }
   </script>
@@ -97,6 +99,7 @@
           <div class="track-filter-row">
             <div class="mode-switch-pills" id="track-mode-switch">
               <button type="button" class="mode-pill active" data-playmode="race">Einzelrennen</button>
+              <button type="button" class="mode-pill" data-playmode="weekend" title="1-Runden-Qualifying + 5-Runden-Rennen">🏁 Wochenende (Q1+5Rd)</button>
               <button type="button" class="mode-pill" data-playmode="timetrial">⏱️ Zeitfahren</button>
             </div>
             <div class="track-filters" id="track-filters">
@@ -124,9 +127,10 @@
 
               <div class="seg-group">
                 <span class="seg-label">Rennlänge</span>
-                <div class="seg-buttons" id="seg-laps">
-                  <button type="button" class="seg-btn" data-laps="5">5 Rd</button>
-                  <button type="button" class="seg-btn active" data-laps="10">10 Rd</button>
+                <div class="seg-buttons seg-buttons-4" id="seg-laps">
+                  <button type="button" class="seg-btn active" data-laps="5">5 Rd</button>
+                  <button type="button" class="seg-btn" data-laps="8">8 Rd</button>
+                  <button type="button" class="seg-btn" data-laps="10">10 Rd</button>
                   <button type="button" class="seg-btn" data-laps="15">15 Rd</button>
                 </div>
               </div>
@@ -143,10 +147,11 @@
 
               <div class="seg-group">
                 <span class="seg-label">Start-Reifen</span>
-                <div class="seg-buttons" id="seg-compound">
-                  <button type="button" class="seg-btn active" data-compound="soft">🔴 Weich</button>
-                  <button type="button" class="seg-btn" data-compound="hard">⚪ Hart</button>
-                  <button type="button" class="seg-btn" data-compound="wet">🔵 Regen</button>
+                <div class="seg-buttons seg-buttons-4" id="seg-compound">
+                  <button type="button" class="seg-btn active" data-compound="soft">🔴 Soft</button>
+                  <button type="button" class="seg-btn" data-compound="medium">🟡 Med</button>
+                  <button type="button" class="seg-btn" data-compound="hard">⚪ Hard</button>
+                  <button type="button" class="seg-btn" data-compound="wet">🔵 Wet</button>
                 </div>
               </div>
 
@@ -204,10 +209,11 @@
               </div>
 
               <div class="controls-card">
-                <div class="settings-col-title">Steuerung &amp; Start</div>
-                <span><b>Quickstart:</b> Beim Ampel-Countdown Gas alle ~0,5s im Takt antippen (nicht halten!) → Grün = Launch Boost.</span>
-                <span><b>Mac:</b> WASD / Pfeile · <b>Leertaste</b> Boost (DRS) · <b>Shift</b> Drift · <b>P</b> Pause · <b>M</b> Ton</span>
-                <span><b>iPhone:</b> Links Analog-Lenkrad · Rechts Bremse &amp; Gas (hochziehen / beide = Drift) · ⚡ bei DRS</span>
+                <div class="settings-col-title">Steuerung &amp; Taktik</div>
+                <span><b>Lights Out:</b> 5 rote Lichter gehen nach Zufallszeit aus! Im Grünen halten oder blitzschnell reagieren = Raketenstart (zu früh = Wheelspin).</span>
+                <span><b>ERS &amp; Box:</b> Bremsen lädt ⚡ ERS automatisch auf · Tippen auf Geraden zündet Boost · Boxenstopp mit 2-Takt-Timing (2,0–3,5s)!</span>
+                <span><b>Mac:</b> WASD / Pfeile · <b>Leertaste</b> ERS / Box-Timing · <b>Shift</b> Drift · <b>L</b> Ideallinie · <b>P</b> Pause</span>
+                <span><b>iPhone:</b> Links Analog-Lenkrad · Rechts Bremse, Auto-Gas / Rückwärts &amp; ⚡ ERS-Boost</span>
               </div>
             </div>
 
@@ -286,12 +292,28 @@
                   <span class="toggle-pill" id="pill-pitstops">AN</span>
                 </button>
 
-                <button id="toggle-autogas" class="toggle-row" type="button">
+                <button id="toggle-autogas" class="toggle-row active" type="button">
                   <div class="toggle-info">
-                    <span class="toggle-name">Auto-Gas (Smart)</span>
-                    <span class="toggle-desc">Vollgas mit Kurven-Assistent · rechter Kreis = Rückwärts (∨)</span>
+                    <span class="toggle-name">Auto-Gas (Standard)</span>
+                    <span class="toggle-desc">Vollgas mit Kurven-Assistent · optional manuell umschaltbar</span>
                   </div>
-                  <span class="toggle-pill" id="pill-autogas">AUS</span>
+                  <span class="toggle-pill" id="pill-autogas">AN</span>
+                </button>
+
+                <button id="toggle-racingline" class="toggle-row active" type="button">
+                  <div class="toggle-info">
+                    <span class="toggle-name">Dynamische Ideallinie</span>
+                    <span class="toggle-desc">Grün/Gelb/Rot je nach Tempo &amp; Bremspunkt (Taste L)</span>
+                  </div>
+                  <span class="toggle-pill" id="pill-racingline">AN</span>
+                </button>
+
+                <button id="toggle-carhud" class="toggle-row active" type="button">
+                  <div class="toggle-info">
+                    <span class="toggle-name">Auto-HUD (Reifen &amp; ERS)</span>
+                    <span class="toggle-desc">Dezente Balken &amp; Apex-Feedback direkt am Fahrzeug</span>
+                  </div>
+                  <span class="toggle-pill" id="pill-carhud">AN</span>
                 </button>
               </div>
             </div>
@@ -369,6 +391,12 @@
     <div class="hud-top-right">
       <div class="hud-actions">
         <span id="hud-fps" class="hud-fps" title="Aktuelle Bildrate">-- FPS</span>
+        <button id="btn-hud-line" class="icon-btn active-line" type="button" title="Dynamische Ideallinie an/aus (L)" aria-label="Ideallinie an/aus">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 18C6 12 10 12 12 9C14 6 17 6 20 5"/>
+            <path d="M16 4L20 5L18.5 9"/>
+          </svg>
+        </button>
         <button id="btn-hud-mute" class="icon-btn" type="button" aria-label="Ton an/aus">🔊</button>
         <button id="btn-hud-pause" class="icon-btn" type="button" aria-label="Pause">⏸</button>
       </div>
@@ -389,11 +417,48 @@
       </div>
     </div>
 
+    <!-- Subtle Diegetic Mini-HUD directly beside Player Car (Tire + ERS + Apex/Brake cue) -->
+    <div id="car-mini-hud" class="car-mini-hud hidden" aria-hidden="true">
+      <div id="car-mini-feedback" class="car-mini-feedback hidden">🎯 APEX!</div>
+      <div class="car-mini-bars">
+        <div class="car-mini-row" id="car-mini-tire-row">
+          <span class="car-mini-dot" id="car-mini-comp">S</span>
+          <div class="car-mini-track"><div class="car-mini-fill tire" id="car-mini-tire-fill" style="width:100%"></div></div>
+        </div>
+        <div class="car-mini-row" id="car-mini-ers-row">
+          <span class="car-mini-bolt">⚡</span>
+          <div class="car-mini-track"><div class="car-mini-fill ers" id="car-mini-ers-fill" style="width:40%"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interactive F1 Pit-Stop Timing Minigame (2.0s – 3.5s depending on timing!) -->
+    <div id="pit-minigame-overlay" class="pit-minigame-overlay hidden" role="dialog" aria-label="Boxenstopp Timing-Minispiel">
+      <div class="pit-mg-head">
+        <span class="pit-mg-title" id="pit-mg-title">🔧 REIFENWECHSEL</span>
+        <div class="pit-mg-pips">
+          <span class="pit-mg-pip" id="pit-mg-pip-0"></span>
+          <span class="pit-mg-pip" id="pit-mg-pip-1"></span>
+        </div>
+        <span class="pit-mg-time" id="pit-mg-time">2,6s</span>
+      </div>
+      <div class="pit-mg-track" id="pit-mg-track">
+        <div class="pit-mg-good" id="pit-mg-good"></div>
+        <div class="pit-mg-sweet" id="pit-mg-sweet"></div>
+        <div class="pit-mg-cursor" id="pit-mg-cursor"></div>
+      </div>
+      <div class="pit-mg-foot">
+        <span class="pit-mg-hint" id="pit-mg-hint">Im grünen Bereich tippen! (Leertaste / Tippen)</span>
+        <button id="btn-pit-mg-tap" class="pit-mg-tap-btn" type="button">⚡ JETZT!</button>
+      </div>
+    </div>
+
     <!-- In-Pit Quick Tire Compound Picker (appears automatically on Pit Entry & Service!) -->
     <div id="pit-compound-picker" class="pit-compound-picker hidden">
       <span class="pit-comp-title">🛞 REIFENWAHL IN DER BOX</span>
       <div class="pit-comp-btns" id="pit-comp-btns">
         <button type="button" class="pit-comp-btn" data-pitcomp="soft">🔴 WEICH</button>
+        <button type="button" class="pit-comp-btn" data-pitcomp="medium">🟡 MED</button>
         <button type="button" class="pit-comp-btn" data-pitcomp="hard">⚪ HART</button>
         <button type="button" class="pit-comp-btn" data-pitcomp="wet">🔵 REGEN</button>
       </div>
@@ -433,11 +498,11 @@
 
         <div class="gauge-group drs-gauge" id="gauge-drs-wrap">
           <div class="gauge-head">
-            <span>⚡ BOOST</span>
-            <span id="hud-drs-pct">0%</span>
+            <span id="hud-drs-label">⚡ ERS</span>
+            <span id="hud-drs-pct">40%</span>
           </div>
           <div class="gauge-track">
-            <div class="gauge-fill drs-fill" id="hud-drs-bar" style="width:0%"></div>
+            <div class="gauge-fill drs-fill" id="hud-drs-bar" style="width:40%"></div>
           </div>
         </div>
       </div>
@@ -456,12 +521,17 @@
         </div>
       </div>
 
-      <!-- Right Thumb: 2 Minimalist Circular Pedals + Contextual DRS Ring -->
+      <!-- Right Thumb: 2 Minimalist Circular Pedals + Live ERS Boost Ring -->
       <div class="touch-right-purist">
-        <div class="touch-circle boost-circle" id="touch-boost-btn" aria-label="DRS Boost">
+        <div class="touch-circle boost-circle" id="touch-boost-btn" aria-label="ERS Boost">
+          <svg viewBox="0 0 48 48" class="ers-ring-svg" aria-hidden="true">
+            <circle cx="24" cy="24" r="21" class="ers-ring-bg"/>
+            <circle cx="24" cy="24" r="21" class="ers-ring-fg" id="touch-ers-ring"/>
+          </svg>
           <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
             <path d="M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5L13 2Z" fill="currentColor"/>
           </svg>
+          <span class="ers-btn-tag">ERS</span>
         </div>
         <div class="touch-pedals-row">
           <div class="touch-circle brake-circle" id="touch-brake-btn" aria-label="Bremse & Drift">
@@ -530,14 +600,18 @@
             </div>
           </div>
 
-          <div class="pause-toggle-row">
+          <div class="pause-toggle-row pause-toggle-row-3">
             <button id="btn-pause-driftmode" class="pause-mini-toggle" type="button">
-              <span>Drift-Modus</span>
+              <span>Drift</span>
               <span class="toggle-pill" id="pill-pause-driftmode">GRIP</span>
             </button>
             <button id="btn-pause-autogas" class="pause-mini-toggle" type="button">
               <span>Auto-Gas</span>
-              <span class="toggle-pill" id="pill-pause-autogas">AUS</span>
+              <span class="toggle-pill" id="pill-pause-autogas">AN</span>
+            </button>
+            <button id="btn-pause-racingline" class="pause-mini-toggle active" type="button">
+              <span>Linie</span>
+              <span class="toggle-pill" id="pill-pause-racingline">AN</span>
             </button>
           </div>
         </div>
@@ -584,6 +658,38 @@
         <button id="btn-quit-menu" class="btn btn-ghost" type="button">🏠 Menü</button>
         <button id="btn-restart" class="btn btn-secondary" type="button">↻ Neustart</button>
         <button id="btn-resume" class="btn btn-primary" type="button">▶ Weiterfahren</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- One-Shot Qualifying Starting Grid Overlay (leads directly into the 5-Lap Race!) -->
+  <div id="quali-grid-overlay" class="overlay modal-overlay hidden">
+    <div class="modal-card quali-grid-card">
+      <div class="results-header">
+        <div>
+          <span class="results-kicker" id="quali-grid-kicker">ONE-SHOT QUALIFYING · STARTAUFSTELLUNG</span>
+          <h2 id="quali-grid-title">🏁 Startplatz P1</h2>
+        </div>
+        <div class="fastest-lap-chip" id="quali-grid-chip">⏱️ Deine Zeit: --:--.--</div>
+      </div>
+
+      <div class="results-table-wrap">
+        <table class="results-table">
+          <thead>
+            <tr>
+              <th>Grid</th>
+              <th>Fahrer</th>
+              <th>Rundenzeit</th>
+              <th>Abstand</th>
+            </tr>
+          </thead>
+          <tbody id="quali-grid-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="results-footer">
+        <button id="btn-quali-menu" class="btn btn-ghost" type="button">Hauptmenü</button>
+        <button id="btn-quali-start-race" class="btn btn-primary" type="button">🏁 Rennen starten (5 Rd) ▶</button>
       </div>
     </div>
   </div>
@@ -942,6 +1048,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=68"></script>
+  <script type="module" src="./js/main.js?v=69"></script>
 </body>
 </html>

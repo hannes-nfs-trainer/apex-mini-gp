@@ -9,6 +9,7 @@ import {
   UPGRADE_DEFS,
   SETUP_PRESETS,
   DEFAULT_CUSTOM,
+  getPlayerUpgradeStats,
   applyCustomToPlayerDriver,
   formatTime,
   loadSaveData,
@@ -17,6 +18,7 @@ import {
 import { TRACK_DEFS, buildTrack, getStartingGrid, sampleTrackAtS } from './tracks.js';
 import { createCarState, snapshotCarStates, stepCarPhysics, resolveCarCollisions, snapCarToTrackSurface } from './physics.js';
 import { computeAIControls } from './ai.js';
+import { PitStopMinigame } from './pitMinigame.js';
 import { GhostRecorder, loadGhostLap, sampleGhostPose } from './ghost.js';
 import { GameRenderer } from './renderer.js';
 import { SoundEngine } from './audio.js';
@@ -69,7 +71,11 @@ class ApexMiniGP {
       onUnlockAudio: () => this.audio.unlock(),
       onStartChampionship: (tourType) => this.startChampionship(tourType),
       onStartSingleRace: (trackId) => this.startSingleRace(trackId),
+      onStartWeekend: (trackId) => this.startWeekend(trackId),
+      onStartRaceFromQuali: () => this.startRaceFromQuali(),
       onStartTimeTrial: (trackId) => this.startTimeTrial(trackId),
+      onPitTimingTap: () => this.handlePitTimingTap(),
+      onToggleRacingLine: () => this.toggleSetting('dynamicRacingLine'),
       onStartTrackFlyover: (trackId) => this.startTrackFlyover(trackId),
       onStepFlyoverTrack: (delta) => this.stepFlyoverTrack(delta),
       onToggleFlyoverPause: () => this.toggleFlyoverPause(),
@@ -130,9 +136,15 @@ class ApexMiniGP {
     this.radioRuinedWarned = false;
     this.rivalAlertCooldown = 0;
     this.sessionMode = 'race'; // 'race' | 'timetrial' | 'qualifying'
+    this.weekendMode = false;
+    this.qualiGridResult = null;
+    this.pitMinigame = new PitStopMinigame();
     this.rivalDriverId = null;
     this.sessionBestLap = Infinity;
     this.launch = this._createFreshLaunchState();
+    this.launchReactionWindow = 0;
+    this.launchLightsOutAt = 0;
+    this.prevRaceLaunchTap = false;
     this.weather = { state: 'dry', wetness: 0, willRain: false, warnLap: 99, startLap: 99, endLap: 99 };
     this.ghostRecorder = new GhostRecorder();
     this.ghostData = null;
@@ -144,10 +156,11 @@ class ApexMiniGP {
     this._fpsAccum = 0;
     this._staticScreenRendered = false;
     this._sortedCars = [];
-    this._hudExtras = { sessionMode: 'race', weather: null, ghostData: null };
-    this._renderExtras = { weather: null, rivalDriverId: null, ghostPose: null };
+    this._hudExtras = { sessionMode: 'race', weather: null, ghostData: null, pitMinigame: null, showCarHud: true };
+    this._renderExtras = { weather: null, rivalDriverId: null, ghostPose: null, showRacingLine: true };
 
     this.renderer.loadTrack(this.currentTrack);
+    this.renderer.setRacingLineVisible(this.saveData.settings.dynamicRacingLine !== false);
     this.ui.renderMenu(this.saveData);
     this.ui.showScreen('menu');
 
@@ -179,12 +192,18 @@ class ApexMiniGP {
   }
 
   _createFreshLaunchState() {
+    // Authentic F1 Lights-Out random hold (0.65s .. 2.10s after all 5 red lights illuminate at 3.25s!)
+    const randomHold = 0.65 + Math.random() * 1.45;
     return {
       rpm: 0.08,
       targetRpm: 0.08,
       prevGasDown: false,
+      prevBoostDown: false,
       holdTime: 0,
       overRevHold: false,
+      falseStart: false,
+      goTime: 3.25 + randomHold,
+      randomHold,
       lastTapTime: -9,
       goodTaps: 0,
       tapCount: 0,
@@ -201,6 +220,10 @@ class ApexMiniGP {
     this.audio.applySoundSettings(this.saveData.settings);
     if (key === 'soundEnabled') {
       this.audio.setEnabled(this.saveData.settings.soundEnabled, true);
+    }
+    if (key === 'dynamicRacingLine') {
+      this.renderer.setRacingLineVisible(this.saveData.settings.dynamicRacingLine !== false);
+      if (this.state === 'paused') this._staticScreenRendered = false;
     }
     this.ui.syncSettings(this.saveData.settings);
   }
@@ -345,8 +368,18 @@ class ApexMiniGP {
   getRaceOptions() {
     const s = this.saveData.settings;
     const isSolo = this.sessionMode === 'timetrial' || this.sessionMode === 'qualifying';
+    const configuredLaps = s.totalLaps || 5;
+    // Compact Race Weekend guarantees brisk 5–8 lap tactical races (defaults to 5 laps if user had 10/15 selected)
+    const weekendLaps = configuredLaps <= 8 ? configuredLaps : 5;
     return {
-      totalLaps: this.sessionMode === 'qualifying' ? 1 : this.sessionMode === 'timetrial' ? 999 : (s.totalLaps || 10),
+      totalLaps:
+        this.sessionMode === 'qualifying'
+          ? 1
+          : this.sessionMode === 'timetrial'
+          ? 999
+          : this.weekendMode
+          ? weekendLaps
+          : configuredLaps,
       pitStopsEnabled: !isSolo && !!s.pitStopsEnabled,
       handlingMode: s.handlingMode || 'grip',
       difficulty: s.difficulty || 'auto',
@@ -354,6 +387,8 @@ class ApexMiniGP {
       dynamicWeather: !isSolo && s.dynamicWeather !== false,
       qualifyingEnabled: !!s.qualifyingEnabled,
       autoGas: !!s.autoGas,
+      dynamicRacingLine: s.dynamicRacingLine !== false,
+      carHudRings: s.carHudRings !== false,
       steerSensitivity: (Number.isFinite(s.steerSensitivity) ? s.steerSensitivity : 100) / 100,
       weather: this.weather,
       isSoloSession: isSolo,
@@ -381,6 +416,7 @@ class ApexMiniGP {
   }
 
   startChampionship(tourType = 'world') {
+    this.weekendMode = false;
     const firstTrackId = this.championship.startChampionship(tourType);
     if (this.saveData.settings.qualifyingEnabled) {
       this.startQualifying(firstTrackId);
@@ -390,11 +426,40 @@ class ApexMiniGP {
   }
 
   startSingleRace(trackId) {
+    this.weekendMode = false;
     const id = this.championship.startSingleRace(trackId);
     if (this.saveData.settings.qualifyingEnabled) {
       this.startQualifying(id);
     } else {
       this.loadAndStartRace(id);
+    }
+  }
+
+  /**
+   * Compact F1 Race Weekend: One-Shot Qualifying (1 flying lap, 100% ERS, Soft tires)
+   * followed directly by a tactical 5-lap (or 8-lap) Grand Prix from your earned grid slot!
+   */
+  startWeekend(trackId) {
+    this.weekendMode = true;
+    const id = this.championship.startSingleRace(trackId);
+    this.startQualifying(id);
+  }
+
+  startRaceFromQuali() {
+    const nextId = this.qualiNextTrackId || this.currentTrack.id;
+    this.qualiGridResult = null;
+    this.loadAndStartRace(nextId, { skipIntro: true });
+  }
+
+  handlePitTimingTap() {
+    if (this.state !== 'racing' || !this.playerCar || this.playerCar.pitState !== 'servicing') return;
+    if (!this.pitMinigame.active || this.pitMinigame.finished) return;
+    const ev = this.pitMinigame.triggerTap();
+    if (!ev) return;
+    this.audio.playPitTimingHit(ev.grade);
+    this.playerCar.pitDuration = Math.max(this.playerCar.pitTimer + 0.28, this.pitMinigame.computedDuration);
+    if (ev.type === 'finished' && ev.summary) {
+      this.ui.showBanner(ev.summary, 1.5);
     }
   }
 
@@ -612,6 +677,7 @@ class ApexMiniGP {
     };
     const car = createCarState(playerDriver, flySlot, 0, this.currentTrack);
     car.tireCompound = 'soft';
+    car.drsCharge = 1.0; // Full 100% ERS battery for One-Shot Qualifying hot lap!
     car.speed = 34;
     car.vx = Math.sin(car.heading) * 34;
     car.vz = Math.cos(car.heading) * 34;
@@ -664,14 +730,21 @@ class ApexMiniGP {
     const playerPos = gridOrder.findIndex((d) => d.isPlayer) + 1;
     this.championship.setQualifyingGrid(gridOrder);
 
+    this.audio.setRacingActive(false);
     this.audio.playLapChime(true);
-    this.ui.showBanner(`🏁 QUALI PLATZ P${playerPos} (${formatTime(playerLapTime)}) · RENNSTART!`, 2.4);
-    const nextId = this.qualiNextTrackId || this.currentTrack.id;
-    setTimeout(() => {
-      if (this.sessionMode === 'qualifying') {
-        this.loadAndStartRace(nextId);
-      }
-    }, 1800);
+    const raceLaps = this.weekendMode
+      ? ((this.saveData.settings.totalLaps || 5) <= 8 ? (this.saveData.settings.totalLaps || 5) : 5)
+      : (this.saveData.settings.totalLaps || 5);
+    this.qualiGridResult = {
+      entries,
+      poleTime: entries[0]?.time || playerLapTime,
+      playerPos,
+      playerLapTime,
+      raceLaps,
+      isWeekend: this.weekendMode
+    };
+    this.state = 'quali_grid';
+    this.ui.showQualiGrid(this.qualiGridResult, this.currentTrack);
   }
 
   _initRaceWeather(track, opts) {
@@ -742,10 +815,13 @@ class ApexMiniGP {
 
     this.cars = gridOrder.map((driver, idx) => {
       const c = createCarState(driver, gridSlots[idx], idx, this.currentTrack);
-      // Player starts on chosen compound; AI splits strategically between Soft and Hard!
-      c.tireCompound = driver.isPlayer
-        ? (opts.startCompound || 'soft')
-        : (idx % 3 === 2 && opts.totalLaps >= 5 ? 'hard' : 'soft');
+      // Player starts on chosen compound; AI splits strategically across Soft, Medium & Hard!
+      if (driver.isPlayer) {
+        c.tireCompound = opts.startCompound || 'soft';
+      } else {
+        const mod = idx % 3;
+        c.tireCompound = mod === 0 ? 'soft' : mod === 1 ? 'medium' : (opts.totalLaps >= 7 ? 'hard' : 'medium');
+      }
       snapCarToTrackSurface(c, this.currentTrack);
       return c;
     });
@@ -756,6 +832,8 @@ class ApexMiniGP {
     this.rivalAlertCooldown = 6.0; // Let Launch Control start banner shine cleanly before rival proximity radio!
     this.sessionBestLap = Infinity;
     this.launch = this._createFreshLaunchState();
+    this.launchReactionWindow = 0;
+    this.pitMinigame.reset();
 
     this.renderer.buildCars(this.cars);
     snapshotCarStates(this.cars);
@@ -825,6 +903,9 @@ class ApexMiniGP {
       return;
     }
     if (this.renderer.flyoverActive) this.renderer.exitFlyoverMode();
+    this.weekendMode = false;
+    this.qualiGridResult = null;
+    this.pitMinigame.reset();
     this.state = 'menu';
     this.audio.setRacingActive(false);
     this.ui.setCountdownLaunchMode(false);
@@ -850,7 +931,7 @@ class ApexMiniGP {
       }
     } else {
       this.championship.clearQualifyingGrid();
-      if (this.saveData.settings.qualifyingEnabled) {
+      if (this.weekendMode || this.saveData.settings.qualifyingEnabled) {
         this.startQualifying(this.currentTrack.id);
       } else {
         this.loadAndStartRace(this.currentTrack.id);
@@ -863,23 +944,36 @@ class ApexMiniGP {
 
     if (this.state === 'countdown') {
       this.countdownTimer += dt;
-      const GO_TIME = 4.05;
+      const L = this.launch;
+      const GO_TIME = this.sessionMode === 'race' ? (L.goTime || 4.35) : 3.95;
       const lightsShouldBeLit = Math.min(5, Math.max(0, Math.floor((this.countdownTimer + 0.35) / 0.65)));
       if (this.countdownTimer < GO_TIME) {
         if (lightsShouldBeLit > this.countdownStep) {
           this.countdownStep = lightsShouldBeLit;
-          this.ui.updateStartLights(this.countdownStep, false, true);
+          this.ui.updateStartLights(this.countdownStep, false, true, false);
           this.audio.playStartBeep(false);
         }
 
-        // Rhythm-Based Gas-Tap Launch Control during Race countdown!
-        // Tap Gas repeatedly at ~0.50-0.65s intervals to hold RPM in the green zone (56%..85%).
-        // Holding Gas or mashing too fast over-revs into Red (wheelspin)!
+        // Authentic F1 „Lights Out“ Launch Control:
+        // 5 red lights illuminate 1..5, then hold for an unpredictable random delay (0.65s..2.10s)!
+        // Keep RPM in the green zone (56%..85%) & react cleanly on Lights Out -> Raketenstart!
+        // Jumping early (pressing Launch/Boost during the 5-lights hold) or over-revving triggers Frühstart/Wheelspin!
         if (this.sessionMode === 'race') {
-          const L = this.launch;
           const gasDown = this.ui.isLaunchGasPressed();
+          const boostDown = this.ui.isLaunchBoostPressed();
           const risingEdge = gasDown && !L.prevGasDown;
+          const boostJumpEdge = boostDown && !L.prevBoostDown;
           L.prevGasDown = gasDown;
+          L.prevBoostDown = boostDown;
+
+          // Jump-Start / Frühstart detection: hitting Boost/Launch during the 5-lights hold!
+          if (boostJumpEdge && this.countdownStep >= 4 && !L.falseStart) {
+            L.falseStart = true;
+            L.lastCue = 'early';
+            L.cueTimer = 1.2;
+            this.audio.playFalseStartBuzz();
+            this.ui.showBanner('⚠️ FRÜHSTART! ZU FRÜH GESTARTET!', 1.2);
+          }
 
           if (risingEdge) {
             const gap = L.lastTapTime >= 0 ? (this.countdownTimer - L.lastTapTime) : 0.55;
@@ -892,17 +986,20 @@ class ApexMiniGP {
 
             if (L.tapCount === 1) {
               L.goodTaps = 1;
-              L.lastCue = '';
-            } else if (gap < 0.34) {
-              // Button-mashing spikes extra hard into redline!
+              if (!L.falseStart) L.lastCue = '';
+            } else if (gap < 0.32) {
               L.targetRpm = Math.min(1.0, L.targetRpm + 0.11);
-              L.lastCue = 'fast';
-              L.cueTimer = 0.70;
-            } else if (gap <= 0.78) {
+              if (!L.falseStart) {
+                L.lastCue = 'fast';
+                L.cueTimer = 0.70;
+              }
+            } else if (gap <= 0.80) {
               L.goodTaps++;
-              L.lastCue = 'good';
-              L.cueTimer = 0.58;
-            } else {
+              if (!L.falseStart) {
+                L.lastCue = 'good';
+                L.cueTimer = 0.58;
+              }
+            } else if (!L.falseStart) {
               L.lastCue = 'slow';
               L.cueTimer = 0.70;
             }
@@ -915,12 +1012,14 @@ class ApexMiniGP {
             }
           } else if (gasDown) {
             L.holdTime += dt;
-            if (L.holdTime > 0.25) {
-              // Holding Gas continuously floods RPM into the red limiter -> must tap in rhythm!
+            if (L.holdTime > 0.28) {
+              // Holding Gas continuously floods RPM into the red limiter -> must feather/tap in rhythm!
               L.overRevHold = true;
               L.targetRpm = Math.min(1.0, L.targetRpm + 0.72 * dt);
-              L.lastCue = 'hold';
-              L.cueTimer = 0.45;
+              if (!L.falseStart) {
+                L.lastCue = 'hold';
+                L.cueTimer = 0.45;
+              }
             }
           } else {
             L.holdTime = 0;
@@ -928,7 +1027,7 @@ class ApexMiniGP {
           }
 
           if (!L.overRevHold) {
-            const decay = 0.05 + 0.50 * L.targetRpm;
+            const decay = 0.05 + 0.48 * L.targetRpm;
             L.targetRpm = Math.max(0.06, L.targetRpm - decay * dt);
           }
 
@@ -936,56 +1035,69 @@ class ApexMiniGP {
           L.rpm += (L.targetRpm - L.rpm) * (1 - Math.exp(-resp * dt));
           L.pulse = Math.max(0, L.pulse - dt * 4.2);
           L.cueTimer = Math.max(0, L.cueTimer - dt);
-          if (L.cueTimer <= 0 && !L.overRevHold) L.lastCue = '';
+          if (L.cueTimer <= 0 && !L.overRevHold && !L.falseStart) L.lastCue = '';
           L.beatPhase = (this.countdownTimer / 0.58) % 1;
+          L.allFiveLit = this.countdownStep >= 5;
 
-          // Keep countdown backfire timer ticking cleanly for subtle exhaust rev pop
           if (this.playerCar && this.playerCar.backfireTimer > 0) {
             this.playerCar.backfireTimer = Math.max(0, this.playerCar.backfireTimer - dt);
           }
 
           this.ui.updateLaunchBar(true, L);
-          this.audio.updateCountdownGrid(this.countdownStep, L.rpm, L.overRevHold);
+          this.audio.updateCountdownGrid(this.countdownStep, L.rpm, L.overRevHold || L.falseStart);
         } else {
           this.audio.updateCountdownGrid(this.countdownStep, 0.15, false);
         }
       } else {
-        this.ui.updateStartLights(5, true, true);
+        // LIGHTS OUT!! All 5 red lights snap OFF simultaneously!
+        this.ui.updateStartLights(0, false, true, true);
         this.ui.updateLaunchBar(false);
         this.ui.setCountdownLaunchMode(false);
-        this.audio.playStartBeep(true);
+        this.audio.playLightsOut();
+        this.launchReactionWindow = 0;
+        this.launchLightsOutAt = 0;
+        this.prevRaceLaunchTap = this.ui.isLaunchGasPressed() || this.ui.isLaunchBoostPressed();
+
         if (this.sessionMode === 'race' && this.playerCar) {
-          const L = this.launch;
-          const inGreen = L.rpm >= 0.56 && L.rpm <= 0.85;
-          const redline = L.rpm > 0.88 || L.overRevHold;
-          if (redline) {
-            this.playerCar.launchWheelspinTimer = 0.55;
-            this.audio.playLaunchWheelspin(0.95);
-            this.ui.showBanner('💨 DURCHDREHEN! ZU VIEL GAS — IM TAKT TIPPEN!', 1.9);
+          const inGreen = L.rpm >= 0.54 && L.rpm <= 0.86;
+          const redline = L.rpm > 0.89 || L.overRevHold;
+          if (L.falseStart || redline) {
+            this.playerCar.launchWheelspinTimer = L.falseStart ? 0.85 : 0.60;
+            this.audio.playLaunchWheelspin(1.0);
+            this.ui.showBanner(
+              L.falseStart
+                ? '💨 FRÜHSTART-STRAFE! WHEELSPIN!'
+                : '💨 DURCHDREHEN! ÜBERDREHT AM START!',
+              1.9
+            );
           } else if (inGreen && L.goodTaps >= 3) {
             this.playerCar.launchBoostTimer = PHYSICS.launchBoostDur;
             this.playerCar.launchBoostPower = 1.0;
             this.audio.playBoost('launch');
-            this.ui.showBanner('🚀 PERFEKTER START! LAUNCH BOOST!', 1.9);
-          } else if (inGreen || (L.rpm >= 0.44 && L.rpm <= 0.88 && L.goodTaps >= 2)) {
-            this.playerCar.launchBoostTimer = PHYSICS.launchBoostDur * 0.68;
-            this.playerCar.launchBoostPower = 0.55;
+            this.ui.showBanner('🚀 LIGHTS OUT! RAKETENSTART!', 1.9);
+          } else if (inGreen || (L.rpm >= 0.42 && L.rpm <= 0.88 && L.goodTaps >= 2)) {
+            this.playerCar.launchBoostTimer = PHYSICS.launchBoostDur * 0.72;
+            this.playerCar.launchBoostPower = 0.62;
             this.audio.playBoost('drift_mini');
-            this.ui.showBanner('⚡ GUTER START! (+BOOST)', 1.5);
+            // Still allow a crisp Lights-Out reaction tap to upgrade to full Raketenstart!
+            this.launchReactionWindow = 0.36;
+            this.ui.showBanner('⚡ LIGHTS OUT! GUTER START!', 1.5);
           } else {
-            this.ui.showBanner('GO! GO! GO!', 1.2);
+            // Open a 0.42s reaction window right after Lights Out so reacting cleanly triggers Raketenstart!
+            this.launchReactionWindow = 0.42;
+            this.ui.showBanner('🏁 LIGHTS OUT! GO!', 1.2);
           }
         } else {
-          this.ui.showBanner('GO! GO! GO!', 1.2);
+          this.ui.showBanner('🏁 LIGHTS OUT! GO!', 1.2);
         }
         this.state = 'racing';
         this.audio.setRacingActive(true);
         this.audio.triggerRaceMusicDrop();
         setTimeout(() => {
           if (this.state === 'racing') {
-            this.ui.updateStartLights(0, false, false);
+            this.ui.updateStartLights(0, false, false, false);
           }
-        }, 700);
+        }, 720);
       }
       return;
     }
@@ -998,6 +1110,29 @@ class ApexMiniGP {
     }
     const opts = this.getRaceOptions();
     opts.raceTime = this.raceTime;
+
+    // Lights-Out Reaction Window: crisp tap right after all 5 red lights snap off -> Raketenstart!
+    if (this.launchReactionWindow > 0 && this.playerCar) {
+      this.launchReactionWindow = Math.max(0, this.launchReactionWindow - dt);
+      const tapNow = this.ui.isLaunchGasPressed() || this.ui.isLaunchBoostPressed();
+      if (tapNow && !this.prevRaceLaunchTap) {
+        const reactSec = Math.max(0.08, this.raceTime);
+        const reactTxt = reactSec.toFixed(2).replace('.', ',');
+        this.launchReactionWindow = 0;
+        if (reactSec <= 0.28) {
+          this.playerCar.launchBoostTimer = PHYSICS.launchBoostDur;
+          this.playerCar.launchBoostPower = 1.0;
+          this.audio.playBoost('launch');
+          this.ui.showBanner(`🚀 RAKETENSTART! (${reactTxt}s REAKTION)`, 1.9);
+        } else {
+          this.playerCar.launchBoostTimer = Math.max(this.playerCar.launchBoostTimer || 0, PHYSICS.launchBoostDur * 0.75);
+          this.playerCar.launchBoostPower = Math.max(this.playerCar.launchBoostPower || 0, 0.72);
+          this.audio.playBoost('drift_mini');
+          this.ui.showBanner(`⚡ SUPER REAKTION! (${reactTxt}s)`, 1.6);
+        }
+      }
+      this.prevRaceLaunchTap = tapNow;
+    }
 
     for (let i = 0; i < this.cars.length; i++) {
       const car = this.cars[i];
@@ -1033,17 +1168,23 @@ class ApexMiniGP {
     if (p.boostEvent) {
       this.audio.playBoost(p.boostEvent);
     }
-    // F1 Team Radio alerts for Ruined Tires & Critical <25% (suppressed on the Final Lap -> race straight to the finish!)
+    if (p.apexHitEvent) {
+      this.ui.triggerCarFeedback('apex', '🎯 APEX! +EXIT');
+    } else if (p.understeerEvent) {
+      this.ui.triggerCarFeedback('understeer', '⚠️ SPÄT GEBREMST');
+    }
+
+    // F1 Team Radio alerts for Ruined Tires & 70%-Wear Cliff (<= 30% tireHealth)
     const onFinalLap = opts.totalLaps < 900 && p.lap >= opts.totalLaps;
     if (opts.pitStopsEnabled && !onFinalLap && p.pitState === 'none' && p.towState === 'none') {
       if (p.tiresRuined && !this.radioRuinedWarned) {
         this.radioRuinedWarned = true;
         this.audio.playRadioBeep();
         this.ui.showBanner('📻 🛞 REIFEN KAPUTT! SPEED-LIMIT & KEIN DRIFT – SOFORT BOX!', 2.6);
-      } else if ((p.tireHealth < 25 || p.fuel < 25) && !this.radioPitWarned) {
+      } else if ((p.tireHealth <= (PHYSICS.tireCliffHealth ?? 30) || p.fuel < 25) && !this.radioPitWarned) {
         this.radioPitWarned = true;
         this.audio.playRadioBeep();
-        this.ui.showBanner('📻 BOX, BOX! REIFEN / TANK KRITISCH', 2.0);
+        this.ui.showBanner('📻 BOX, BOX! REIFEN >70% ABGEBAUT / TANK NIEDRIG', 2.1);
       } else if (p.tireHealth > 50 && p.fuel > 50) {
         this.radioPitWarned = false;
         this.radioRuinedWarned = false;
@@ -1066,31 +1207,46 @@ class ApexMiniGP {
       this.audio.playTowHorn();
       this.ui.showBanner('🚛 AM ABSCHLEPPWAGEN → AB ZUM BOXENSTOPP!', 2.6);
     } else if (p.towEvent === 'delivered') {
+      const upg = getPlayerUpgradeStats(opts.upgrades, opts.setup);
+      const crewScale = Math.max(0.58, upg.pitDuration / PHYSICS.pitStopDuration);
+      this.pitMinigame.start(p, crewScale);
+      p.pitDuration = this.pitMinigame.computedDuration;
       this.audio.playPitService(p.pitDuration);
-      this.ui.showBanner('🔧 IN DER BOX · NOT-BETANKUNG & REIFEN!', 2.2);
+      this.ui.showBanner('🔧 IN DER BOX · TIMING FÜR SCHNELLEN STOPP!', 2.0);
     }
     if (p.pitEvent === 'enter') {
       this.audio.playRadioBeep();
-      const est = p.pitBreakdown ? p.pitBreakdown.total.toFixed(1) : p.pitDuration.toFixed(1);
-      const tag = p.pitBreakdown && p.pitBreakdown.isClean ? '✨ CLEAN' : '🔧 SCHADEN';
-      this.ui.showBanner(`BOXENGASSE · ${tag} (~${est}s) · REIFEN WÄHLEN!`, 2.0);
+      this.ui.showBanner('BOXENGASSE · REIFEN WÄHLEN & BEREIT FÜR TIMING!', 2.0);
     } else if (p.pitEvent === 'service_start' && p.towEvent !== 'delivered') {
+      const upg = getPlayerUpgradeStats(opts.upgrades, opts.setup);
+      const crewScale = Math.max(0.58, upg.pitDuration / PHYSICS.pitStopDuration);
+      this.pitMinigame.start(p, crewScale);
+      p.pitDuration = this.pitMinigame.computedDuration;
       this.audio.playPitService(p.pitDuration);
-      const b = p.pitBreakdown;
-      const durTxt = p.pitDuration.toFixed(1).replace('.', ',');
-      const msg = b && b.isClean
-        ? `✨ CLEAN-STOP · ${durTxt}s (${b.tireLossPct}% REIFEN · ${b.fuelLossPct}% TANK)`
-        : b && b.tDamage > 0.05
-        ? `🔧 REPARATUR-STOP · ${durTxt}s (+${b.tDamage.toFixed(1).replace('.', ',')}s SCHADEN)`
-        : `APEX CREW · ${durTxt}s STOPP!`;
-      this.ui.showBanner(msg, Math.max(1.0, p.pitDuration - 0.05));
+      this.ui.showBanner('🔧 REIFENWECHSEL! IM GRÜNEN BEREICH TIPPEN!', 1.8);
     } else if (p.pitEvent === 'service_done') {
+      const finalDur = p.pitDuration.toFixed(1).replace('.', ',');
+      this.pitMinigame.reset();
       this.audio.playPitGo();
       this.radioPitWarned = false;
       this.radioRuinedWarned = false;
       const mounted = TIRE_COMPOUNDS[p.tireCompound] || TIRE_COMPOUNDS.soft;
       const repTxt = p.repairedDamage ? ' · 🔧 SCHADEN REPARIERT!' : '';
-      this.ui.showBanner(`GRÜN! ${mounted.emoji} ${mounted.label.toUpperCase()}${repTxt}`, 1.8);
+      this.ui.showBanner(`🚦 GO! ${finalDur}s · ${mounted.emoji} ${mounted.label.toUpperCase()}${repTxt}`, 1.9);
+    }
+
+    // Step Interactive F1 Pit-Stop Timing Minigame during active player servicing
+    if (p.pitState === 'servicing' && this.pitMinigame.active) {
+      const ev = this.pitMinigame.step(dt, p);
+      if (ev) {
+        this.audio.playPitTimingHit(ev.grade);
+        p.pitDuration = Math.max(p.pitTimer + 0.25, this.pitMinigame.computedDuration);
+        if (ev.type === 'finished' && ev.summary) {
+          this.ui.showBanner(ev.summary, 1.5);
+        }
+      }
+    } else if (this.pitMinigame.active && p.pitState !== 'servicing') {
+      this.pitMinigame.reset();
     }
 
     // Track fastest lap across all cars for Team Radio notification
@@ -1207,7 +1363,7 @@ class ApexMiniGP {
     // Dynamic F1 Action Soundtrack across Menu, Garage, Countdown, Racing & Pause!
     this.audio.updateAmbientMusic(frameDt, this.state, this.playerCar);
 
-    if (this.state === 'paused' || this.state === 'results' || this.state === 'podium') {
+    if (this.state === 'paused' || this.state === 'results' || this.state === 'podium' || this.state === 'quali_grid') {
       // Static overlay screen -> render once on entry instead of spinning the GPU 120x/sec!
       if (!this._staticScreenRendered) {
         this.renderer.render();
@@ -1273,7 +1429,7 @@ class ApexMiniGP {
       this.stepSimulation(FIXED_DT);
       this.accumulator -= FIXED_DT;
       steps++;
-      if (this.state === 'results') break;
+      if (this.state === 'results' || this.state === 'quali_grid') break;
     }
     if (this.accumulator > FIXED_DT * 1.5) {
       this.accumulator = 0;
@@ -1287,7 +1443,8 @@ class ApexMiniGP {
     this._renderExtras.weather = this.weather;
     this._renderExtras.rivalDriverId = this.rivalDriverId;
     this._renderExtras.ghostPose = ghostPose;
-    this._renderExtras.isFinalLap = this.sessionMode === 'race' && this.playerCar && this.playerCar.lap >= (this.saveData.settings.totalLaps || 10);
+    this._renderExtras.showRacingLine = this.saveData.settings.dynamicRacingLine !== false;
+    this._renderExtras.isFinalLap = this.sessionMode === 'race' && this.playerCar && this.playerCar.lap >= (this.getRaceOptions().totalLaps || 5);
     this.renderer.updateVisuals(this.cars, this.playerCar, this.currentTrack, frameDt, alpha, this._renderExtras);
     this.renderer.render();
 
@@ -1298,6 +1455,8 @@ class ApexMiniGP {
       this._hudExtras.sessionMode = this.sessionMode;
       this._hudExtras.weather = this.weather;
       this._hudExtras.ghostData = this.ghostData;
+      this._hudExtras.pitMinigame = this.pitMinigame.active ? this.pitMinigame.getRenderState() : null;
+      this._hudExtras.showCarHud = this.saveData.settings.carHudRings !== false;
       this.ui.updateHUD(this.playerCar, this.cars, this.currentTrack, this.renderer, this._hudExtras, frameDt);
     }
   }

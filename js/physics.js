@@ -2,6 +2,7 @@
 
 import { PHYSICS, DIFFICULTY_PRESETS, TIRE_COMPOUNDS, getPlayerUpgradeStats } from './config.js';
 import { queryTrackSurface, getExactSurfaceY, getFastSurfaceY, samplePitAtS, sampleTrackAtS, sampleBranchAtS, OBSTACLE_GRID_CELL } from './tracks.js';
+import { sampleRacingLineAtS } from './racingLine.js';
 
 export function createCarState(driver, gridSlot, gridIndex, track = null) {
   const initTrackIdx = track ? Math.floor((gridSlot.s / track.totalLength) * track.sampleCount) % track.sampleCount : 0;
@@ -75,16 +76,26 @@ export function createCarState(driver, gridSlot, gridIndex, track = null) {
     slipstreamCharge: 0,      // 0..1 builds while tucked behind a rival
     slipstreamBoostTimer: 0,  // persists after pulling out -> Slingshot overtake!
     slipstreamTargetId: null,
-    drsCharge: 0,             // 0..1 manual DRS/Boost meter charged by slipstream & clean drifts!
-    drsActiveTimer: 0,        // active manual DRS/Boost timer
-    drsActive: false,
+    drsCharge: PHYSICS.ersStartCharge ?? 0.40, // 0..1 ERS battery (recharges via MGU-K braking, slipstream & apexes!)
+    drsActiveTimer: 0,        // legacy timer (kept synced for visual flame compatibility)
+    drsActive: false,         // true while ERS boost is deploying
+    ersHarvesting: false,     // true while braking recharges ERS via MGU-K
+    ersToggleLatch: false,    // rising-edge tap toggle guard
+    understeerAmount: 0,      // 0..1 mild front push when braking too late / entering corner too hot
+    brakeLockup: false,       // true on heavy late braking -> dual front skidmarks + lockup smoke
+    apexBoostTimer: 0,        // corner-exit traction surge awarded for hitting the apex cleanly!
+    apexBoostQuality: 0,      // 0..1 quality of the apex hit
+    apexCooldown: 0,          // prevents double-triggering in the same corner
+    apexHitEvent: false,      // 1-tick event flag for HUD & audio feedback
+    understeerEvent: false,   // 1-tick event flag when heavy late-brake understeer occurs
+    understeerAlertCooldown: 0,
     launchBoostTimer: 0,      // Launch Control green-zone start boost
     launchBoostPower: 1.0,    // 1.0 = Perfect start, 0.55 = Good start
     launchWheelspinTimer: 0,  // Over-rev redline wheelspin bog at start
     backfireTimer: 0,         // blue exhaust flame pop on hard braking
     backfireCooldown: 0,
     kerbSparks: false,        // yellow-orange floor sparks on fast kerbs
-    boostEvent: null,         // 'drift_mini' | 'drift_super' | 'slingshot' | 'drs' | null
+    boostEvent: null,         // 'drift_mini' | 'drift_super' | 'slingshot' | 'drs' | 'apex' | null
     skidding: false,
     pitEvent: null,
 
@@ -297,7 +308,9 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const upg = car.isPlayer ? getPlayerUpgradeStats(upgrades, setup) : null;
   const wetness = Math.max(0, Math.min(1, weather?.wetness || 0));
   const compound = TIRE_COMPOUNDS[car.tireCompound] || TIRE_COMPOUNDS.soft;
-  car.pitDuration = upg ? upg.pitDuration : PHYSICS.pitStopDuration;
+  if (car.pitState === 'none') {
+    car.pitDuration = upg ? upg.pitDuration : PHYSICS.pitStopDuration;
+  }
 
   car.wallImpact = 0;
   car.carImpact = 0;
@@ -306,9 +319,15 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   car.boostEvent = null;
   car.repairedDamage = false;
   car.skidding = false;
+  car.brakeLockup = false;
   car.kerbSparks = false;
   car.inSlipstream = false;
+  car.ersHarvesting = false;
+  car.apexHitEvent = false;
+  car.understeerEvent = false;
   car.slipstreamTargetId = null;
+  car.apexCooldown = Math.max(0, (car.apexCooldown || 0) - dt);
+  car.understeerAlertCooldown = Math.max(0, (car.understeerAlertCooldown || 0) - dt);
   car.backfireTimer = Math.max(0, (car.backfireTimer || 0) - dt);
   car.backfireCooldown = Math.max(0, (car.backfireCooldown || 0) - dt);
   car.wheelSpin += car.speed * dt * 2.1;
@@ -462,9 +481,9 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     car.slipstreamTargetId = draftTarget.id;
     const prevCharge = car.slipstreamCharge;
     car.slipstreamCharge = Math.min(1, car.slipstreamCharge + dt * 1.35);
-    // Charge manual DRS / Boost bar while drafting behind a rival (not while DRS is already active)!
-    if ((car.drsActiveTimer || 0) <= 0) {
-      car.drsCharge = Math.min(1, (car.drsCharge || 0) + dt * 0.36);
+    // Charge ERS battery while drafting behind a rival (not while ERS is actively deploying)!
+    if (!car.drsActive) {
+      car.drsCharge = Math.min(1, (car.drsCharge || 0) + dt * 0.28);
     }
     // Lock in Slingshot Carryover so pulling out sideways KEEPS your overtake speed!
     if (car.slipstreamCharge >= 0.28) {
@@ -477,19 +496,60 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     car.slipstreamCharge = Math.max(0, car.slipstreamCharge - dt * 1.1);
   }
 
-  // Trigger Manual DRS / Boost button (available from 30% charge!)
-  if (controls.boost && (car.drsCharge || 0) >= 0.30 && (car.drsActiveTimer || 0) <= 0 && !car.inLimpMode && fwdSpeed > 12) {
-    const durScale = (0.55 + 0.45 * car.drsCharge) * (upg ? upg.boostDurMul : 1.0);
-    car.drsActiveTimer = PHYSICS.drsDuration * durScale;
-    car.drsCharge = 0;
-    car.boostEvent = 'drs';
+  // ERS-Boost System:
+  // - Tap ERS button (or Space/E) on straights to deploy (tap again or hit Brake to pause & save battery!)
+  // - Automatically recharges via MGU-K every time you brake!
+  const boostBtnDown = Boolean(controls.boost);
+  const boostRisingEdge = boostBtnDown && !car.ersToggleLatch;
+  car.ersToggleLatch = boostBtnDown;
+
+  const isBrakingHardNow = Boolean(controls.reverse) || (controls.brake || 0) > 0.18;
+  if (car.drsActive && (isBrakingHardNow || car.inLimpMode || (car.drsCharge || 0) <= 0.005 || fwdSpeed < 8)) {
+    // Automatically cancel ERS on braking so zero battery is wasted in corners!
+    car.drsActive = false;
+    car.drsActiveTimer = 0;
+  } else if (car.isPlayer && boostRisingEdge) {
+    if (car.drsActive) {
+      // Tap again to save remaining ERS charge!
+      car.drsActive = false;
+      car.drsActiveTimer = 0;
+    } else if ((car.drsCharge || 0) >= (PHYSICS.ersMinActivation ?? 0.18) && !car.inLimpMode && fwdSpeed > 10) {
+      car.drsActive = true;
+      car.boostEvent = 'drs';
+    }
+  } else if (!car.isPlayer) {
+    // AI deploys ERS on straights until battery drops to ~15% or entering a corner
+    if (!car.drsActive && boostBtnDown && (car.drsCharge || 0) >= 0.55 && !car.inLimpMode && fwdSpeed > 22) {
+      car.drsActive = true;
+    } else if (car.drsActive && ((car.drsCharge || 0) <= 0.12 || isBrakingHardNow)) {
+      car.drsActive = false;
+    }
   }
-  car.drsActive = false;
-  if ((car.drsActiveTimer || 0) > 0) {
-    car.drsActiveTimer = Math.max(0, car.drsActiveTimer - dt);
-    car.drsActive = true;
+
+  if (car.drsActive) {
+    const durMul = upg ? upg.boostDurMul : 1.0;
+    const drainRate = (PHYSICS.ersDeployDrainRate ?? 0.38) / durMul;
+    car.drsCharge = Math.max(0, (car.drsCharge || 0) - drainRate * dt);
+    car.drsActiveTimer = car.drsCharge > 0 ? Math.max(0.12, car.drsCharge / drainRate) : 0;
     topSpeed *= PHYSICS.drsSpeedBoost;
     boostAccelMul *= PHYSICS.drsAccelBoost;
+    if (car.drsCharge <= 0.005) {
+      car.drsCharge = 0;
+      car.drsActive = false;
+      car.drsActiveTimer = 0;
+    }
+  } else {
+    car.drsActiveTimer = 0;
+  }
+
+  // Apex-Hit Corner-Exit Traction Surge (reward for clean braking & clipping the inside apex!)
+  if ((car.apexBoostTimer || 0) > 0) {
+    car.apexBoostTimer = Math.max(0, car.apexBoostTimer - dt);
+    const aq = Math.max(0.4, Math.min(1, car.apexBoostQuality || 0.7));
+    if (car.isPlayer && (controls.throttle || 0) > 0.30) {
+      topSpeed *= 1 + ((PHYSICS.apexBoostSpeed ?? 1.055) - 1) * aq;
+      boostAccelMul *= 1 + ((PHYSICS.apexBoostAccel ?? 1.18) - 1) * aq;
+    }
   }
 
   // Launch Control Green-Zone Start Boost (scales smoothly between Good & Perfect!)
@@ -526,20 +586,21 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     boostAccelMul *= Math.max(0.96, Math.min(1.06, diff.paceMul));
   }
 
-  // Fuel Limp Mode + Ruined Tires Speed Limitation!
+  // Fuel Limp Mode + Tire Wear Cliff (>= 70% wear -> tireHealth <= 30%) & Ruined Tires!
+  const cliffH = PHYSICS.tireCliffHealth ?? 30;
   car.inLimpMode = pitStopsEnabled && car.fuel <= 0.01;
   car.tiresRuined = pitStopsEnabled && car.tireHealth <= 12;
   if (car.inLimpMode) {
     topSpeed *= PHYSICS.limpSpeedFactor;
-  } else if (pitStopsEnabled && car.tireHealth < 25) {
+  } else if (pitStopsEnabled && car.tireHealth < cliffH) {
     if (car.tireHealth <= 12) {
-      // Kaputte Reifen (<= 12%): starke Speed-Limitierung (80% bei 12% -> 52% bei 0%!)
+      // Kaputte Reifen (<= 12%): starke Speed-Limitierung (82% bei 12% -> 52% bei 0%!)
       const frac = Math.max(0, car.tireHealth / 12);
-      topSpeed *= 0.52 + frac * 0.28;
+      topSpeed *= 0.52 + frac * 0.30;
     } else {
-      // Kritische Reifen (12..25%): leichte Vor-Drosselung (88% -> 100%)
-      const frac = (car.tireHealth - 12) / 13;
-      topSpeed *= 0.88 + frac * 0.12;
+      // Spürbarer Abbau ab 70% Verschleiß (12..30% Restprofil): 82% -> 100%
+      const frac = (car.tireHealth - 12) / Math.max(1, cliffH - 12);
+      topSpeed *= 0.82 + frac * 0.18;
     }
   }
 
@@ -795,13 +856,24 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     car.reverseHoldTimer = 0.35;
   } else if (brake > 0.01) {
     if (fwdSpeed > 2.2) {
-      // Smooth, authoritative F1 carbon-ceramic braking (enhanced by Brakes upgrade & Downforce/Bias setup!)
+      // Smooth, authoritative F1 carbon-ceramic braking (softens slightly below 30% tire health!)
       const baseBrake = PHYSICS.brakeDecel * (upg ? upg.brakeMul : 1.0);
       const wetBrakePenalty = 1 - wetness * (compound.id === 'wet' ? 0.06 : 0.24);
-      const decel = (driftRequested ? baseBrake * 0.42 : baseBrake) * wetBrakePenalty;
+      const wearBrakePenalty =
+        pitStopsEnabled && car.tireHealth < cliffH
+          ? 0.86 + 0.14 * (car.tireHealth / cliffH)
+          : 1.0;
+      const decel = (driftRequested ? baseBrake * 0.42 : baseBrake) * wetBrakePenalty * wearBrakePenalty;
       if (brake > 0.62 && prevFwdSpeed > 24 && car.backfireCooldown <= 0) {
         car.backfireTimer = 0.22;
         car.backfireCooldown = 0.62;
+      }
+      // Automatic MGU-K Kinetic Energy Regeneration (ERS charges whenever braking!)
+      if (!isOffroad && brake > 0.12 && fwdSpeed > 10 && !car.drsActive) {
+        const regenSpeedFrac = Math.min(1.1, fwdSpeed / PHYSICS.maxSpeed);
+        const regen = (PHYSICS.ersBrakeRegenRate ?? 0.34) * brake * (0.42 + 0.58 * regenSpeedFrac) * dt;
+        car.drsCharge = Math.min(1, (car.drsCharge || 0) + regen);
+        car.ersHarvesting = true;
       }
       fwdSpeed -= decel * brake * dt;
       if (fwdSpeed < 0) fwdSpeed = 0;
@@ -844,6 +916,51 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
 
   // Fluid, Speed-Sensitive Steering + Controlled Drift Turn-In + Trail-Braking!
   // Faster speed = calmer, wider, planted F1 steering; adjustable via player steerSensitivity setting!
+  // Corner Grip Intelligence (Player on main track):
+  // 1) Late-braking / hot corner entry -> tactile light front-end understeer + brake lockup skidmarks
+  // 2) Clean braking + clipping the inside Apex -> rewarding Apex-Exit acceleration surge + ERS bonus!
+  let targetUndersteer = 0;
+  if (car.isPlayer && !isOffroad && !q.onBranch && fwdSpeed > 14) {
+    const rl = sampleRacingLineAtS(track, car.trackS);
+    const overspeed = fwdSpeed - rl.idealSpeed;
+
+    // Late braking / overspeed corner entry -> subtle, readable front-end understeer (never spinout!)
+    if (rl.apexSeverity > 0.18 && Math.abs(steer) > 0.30 && !car.isDrifting) {
+      const hotEntry = overspeed > 4.5 ? Math.min(1, (overspeed - 4.5) / 14.0) : 0;
+      const heavyBrakeTurn = brake > 0.62 && Math.abs(steer) > 0.48 && fwdSpeed > 22
+        ? Math.min(0.7, ((brake - 0.58) / 0.42) * 0.65)
+        : 0;
+      targetUndersteer = Math.min(1, (hotEntry + heavyBrakeTurn) * (0.55 + 0.45 * rl.apexSeverity));
+      if (targetUndersteer > 0.42 && (car.understeerAlertCooldown || 0) <= 0) {
+        car.understeerEvent = true;
+        car.understeerAlertCooldown = 2.6;
+      }
+    }
+
+    // Brake lockup ("Verbremser") detection: hard braking while overspeeding, turning sharply, or on worn tires
+    if (brake > 0.68 && fwdSpeed > 20 && (overspeed > 3.5 || Math.abs(steer) > 0.46 || (pitStopsEnabled && car.tireHealth < cliffH))) {
+      car.brakeLockup = true;
+    }
+
+    // Apex-Hit Detection: clean speed & close to inside apex line in a genuine corner!
+    if (rl.apexProximity > 0.52 && (car.apexCooldown || 0) <= 0 && fwdSpeed > 16) {
+      const apexDist = Math.abs(q.lateral - rl.offset);
+      const isCleanLine = apexDist < 3.6 && (car.understeerAmount || 0) < 0.30 && !car.brakeLockup && car.wallImpact < 0.12;
+      if (isCleanLine) {
+        const quality = Math.max(0.50, Math.min(1.0, 1.0 - apexDist / 4.2));
+        car.apexBoostTimer = PHYSICS.apexBoostDur ?? 1.15;
+        car.apexBoostQuality = quality;
+        car.apexCooldown = 1.9;
+        car.apexHitEvent = true;
+        car.boostEvent = 'apex';
+        if (!car.drsActive) {
+          car.drsCharge = Math.min(1, (car.drsCharge || 0) + (PHYSICS.apexErsBonus ?? 0.07) * quality);
+        }
+      }
+    }
+  }
+  car.understeerAmount = (car.understeerAmount || 0) + (targetUndersteer - (car.understeerAmount || 0)) * Math.min(1, dt * 8.5);
+
   const absSpeed = Math.abs(fwdSpeed);
   const trailBrake = brake * Math.min(1, absSpeed / 20);
   const playerSteerSens = Math.max(0.40, Math.min(1.40, options.steerSensitivity ?? 1.0));
@@ -876,11 +993,13 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       1 +
       (PHYSICS.trailBrakeSteerBonus + (car.isPlayer && car.isDrifting ? 0.14 : 0)) *
         (upg ? upg.trailBrakeSteerMul : 1.0) *
-        trailBrake;
-    const wornSteerPenalty = pitStopsEnabled && car.tireHealth < 25 ? 0.87 : 1.0;
+        trailBrake *
+        (1 - (car.understeerAmount || 0) * 0.85);
+    const wornSteerPenalty = pitStopsEnabled && car.tireHealth < cliffH ? 0.84 + 0.16 * (car.tireHealth / cliffH) : 1.0;
+    const understeerTurnLoss = 1 - (car.understeerAmount || 0) * 0.25;
     const dirSign = fwdSpeed >= 0 ? 1 : -1;
     targetYawRate =
-      -steer * baseSteerRate * (upg ? upg.steerMul : 1.0) * speedFactor * effectiveStability * trailBrakeTurnBonus * wornSteerPenalty * driftBonus * dirSign;
+      -steer * baseSteerRate * (upg ? upg.steerMul : 1.0) * speedFactor * effectiveStability * trailBrakeTurnBonus * wornSteerPenalty * understeerTurnLoss * driftBonus * dirSign;
 
     // Player 4-Wheel Slide Anti-Spin Guard & Crisp Straightening/Counter-Steer Recovery!
     if (car.isPlayer && fwdSpeed > 8 && absSlip > 0.08) {
@@ -953,12 +1072,17 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     (1 + PHYSICS.trailBrakeGripBonus * (upg ? upg.trailBrakeGripMul : 1.0) * trailBrake) *
     (upg ? upg.tireGripMul : 1.0);
   if (pitStopsEnabled) {
-    if (car.tireHealth < 25) {
-      const lowRatio = Math.max(0, car.tireHealth / 25);
-      grip *= PHYSICS.wornGripFactor + (0.78 - PHYSICS.wornGripFactor) * lowRatio;
+    if (car.tireHealth < cliffH) {
+      // Noticeable F1 tire grip cliff past 70% wear (<= 30% health remaining)!
+      const lowRatio = Math.max(0, car.tireHealth / cliffH);
+      grip *= PHYSICS.wornGripFactor + (0.84 - PHYSICS.wornGripFactor) * (lowRatio * lowRatio * 0.35 + lowRatio * 0.65);
     } else {
-      grip *= 0.78 + 0.22 * ((car.tireHealth - 25) / 75);
+      grip *= 0.84 + 0.16 * ((car.tireHealth - cliffH) / (100 - cliffH));
     }
+  }
+  if ((car.understeerAmount || 0) > 0.05) {
+    // Mild front wash-out when entering a bend too hot / braking too late
+    grip *= 1 - car.understeerAmount * 0.22;
   }
   if (isOffroad) grip *= car.isPlayer ? Math.max(track.offroadGrip, 0.64) : track.offroadGrip;
   if (isCurb) grip *= wetness > 0.25 ? 0.84 : 0.93;
@@ -1053,7 +1177,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   car.slipAmount = slipRatio;
   car.skidding =
     !isOffroad &&
-    ((car.launchWheelspinTimer || 0) > 0 || car.driftIntensity > 0.22 || slipRatio > 0.30 || (brake > 0.78 && newFwd > 26 && car.tireHealth < 35));
+    (car.brakeLockup || (car.launchWheelspinTimer || 0) > 0 || car.driftIntensity > 0.22 || slipRatio > 0.30 || (brake > 0.78 && newFwd > 24 && car.tireHealth < cliffH));
   car.curbRumble = isCurb && absSpeed > 8 ? Math.min(1, absSpeed / 30) : isOffroad && absSpeed > 6 ? 0.55 : 0;
   car.kerbSparks = isCurb && absSpeed > 26;
 

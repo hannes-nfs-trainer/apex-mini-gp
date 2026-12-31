@@ -1832,6 +1832,109 @@ export class SoundEngine {
     drop.stop(tDrop + 0.15);
   }
 
+  playLightsOut() {
+    this.playStartBeep(true);
+    if (!this.unlocked || !this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    // Crisp high-contrast Lights-Out relay snap transient
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1046.5, now);
+    osc.frequency.exponentialRampToValueAtTime(523.25, now + 0.085);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(g);
+    g.connect(this.sfxDryBus);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  playFalseStartBuzz() {
+    if (!this.unlocked || !this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    [0, 0.13].forEach((off) => {
+      const t0 = now + off;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(155, t0);
+      osc.frequency.linearRampToValueAtTime(125, t0 + 0.10);
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.value = 520;
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.14, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.11);
+      osc.connect(flt);
+      flt.connect(g);
+      g.connect(this.sfxDryBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.12);
+    });
+  }
+
+  playApexChime() {
+    if (!this.unlocked || !this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    [659.25, 987.77].forEach((freq, idx) => {
+      const t0 = now + idx * 0.036;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(idx === 0 ? 0.065 : 0.08, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.22);
+      osc.connect(g);
+      g.connect(this.sfxDryBus);
+      g.connect(this.sfxRevBus);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
+  }
+
+  playPitTimingHit(grade = 'good') {
+    if (!this.unlocked || !this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    if (grade === 'miss') {
+      // Dull metallic wheel-nut jam clank
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(195, now);
+      osc.frequency.exponentialRampToValueAtTime(92, now + 0.14);
+      const flt = this.ctx.createBiquadFilter();
+      flt.type = 'lowpass';
+      flt.frequency.value = 460;
+      g.gain.setValueAtTime(0.16, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      osc.connect(flt);
+      flt.connect(g);
+      g.connect(this.sfxDryBus);
+      osc.start(now);
+      osc.stop(now + 0.16);
+      return;
+    }
+    // Crisp pneumatic F1 wheel-gun zip + harmonic hit confirmation
+    const isPerfect = grade === 'perfect';
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(isPerfect ? 640 : 500, now);
+    osc.frequency.exponentialRampToValueAtTime(isPerfect ? 1320 : 920, now + 0.075);
+    osc.frequency.exponentialRampToValueAtTime(isPerfect ? 880 : 620, now + 0.16);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(isPerfect ? 0.18 : 0.13, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    osc.connect(g);
+    g.connect(this.sfxDryBus);
+    g.connect(this.sfxRevBus);
+    osc.start(now);
+    osc.stop(now + 0.19);
+  }
+
   playPitGo() {
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
@@ -1856,6 +1959,10 @@ export class SoundEngine {
    * Clean Acceleration Surge + Subtle Harmonic Chime on Drift / DRS / Launch Boost!
    */
   playBoost(kind = 'drift_mini') {
+    if (kind === 'apex') {
+      this.playApexChime();
+      return;
+    }
     if (!this.unlocked || !this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
     const isUltra = kind === 'drift_ultra';
