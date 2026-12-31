@@ -1398,8 +1398,8 @@ export class UIController {
     if (this.els.tpStatElev) this.els.tpStatElev.textContent = t.elevBadge || 'Flach';
     if (this.els.tpStatRoutes) {
       this.els.tpStatRoutes.textContent = brCount > 0
-        ? (brCount === 1 ? '1 kurvige Abkürzung' : `${brCount} kurvige Abkürzungen`)
-        : 'Klassischer Rundkurs';
+        ? (brCount === 1 ? '1 Abkürzung' : `${brCount} Abkürzungen`)
+        : 'Rundkurs';
     }
     if (this.els.tpStatBest) {
       this.els.tpStatBest.textContent = best ? `${isTT ? '👻 ' : ''}${formatTime(best)}` : '—';
@@ -1516,13 +1516,19 @@ export class UIController {
       ];
       for (const g of groups) {
         if (!g.tracks.length) continue;
+        const section = document.createElement('div');
+        section.className = 'track-group-section';
         const hdr = document.createElement('div');
         hdr.className = 'track-group-header';
         hdr.innerHTML = `<span>${g.title}</span><span class="track-group-count">${g.tracks.length}</span>`;
-        this.els.trackPicker.appendChild(hdr);
+        const grid = document.createElement('div');
+        grid.className = 'track-group-grid';
         for (const t of g.tracks) {
-          this.els.trackPicker.appendChild(buildCard(t));
+          grid.appendChild(buildCard(t));
         }
+        section.appendChild(hdr);
+        section.appendChild(grid);
+        this.els.trackPicker.appendChild(section);
       }
     } else {
       const filtered = TRACK_DEFS.filter((t) => {
@@ -1531,9 +1537,12 @@ export class UIController {
         if (this.trackFilter === 'classic') return isF1Classic(t);
         return true;
       });
+      const grid = document.createElement('div');
+      grid.className = 'track-group-grid';
       for (const t of filtered) {
-        this.els.trackPicker.appendChild(buildCard(t));
+        grid.appendChild(buildCard(t));
       }
+      this.els.trackPicker.appendChild(grid);
     }
   }
 

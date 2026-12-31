@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=63">
+  <link rel="stylesheet" href="./css/style.css?v=64">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=63",
-        "./js/tracks.js": "./js/tracks.js?v=63",
-        "./js/physics.js": "./js/physics.js?v=63",
-        "./js/ai.js": "./js/ai.js?v=63",
-        "./js/ghost.js": "./js/ghost.js?v=63",
-        "./js/renderer.js": "./js/renderer.js?v=63",
-        "./js/audio.js": "./js/audio.js?v=63",
-        "./js/championship.js": "./js/championship.js?v=63",
-        "./js/ui.js": "./js/ui.js?v=63",
-        "./js/main.js": "./js/main.js?v=63"
+        "./js/config.js": "./js/config.js?v=64",
+        "./js/tracks.js": "./js/tracks.js?v=64",
+        "./js/physics.js": "./js/physics.js?v=64",
+        "./js/ai.js": "./js/ai.js?v=64",
+        "./js/ghost.js": "./js/ghost.js?v=64",
+        "./js/renderer.js": "./js/renderer.js?v=64",
+        "./js/audio.js": "./js/audio.js?v=64",
+        "./js/championship.js": "./js/championship.js?v=64",
+        "./js/ui.js": "./js/ui.js?v=64",
+        "./js/main.js": "./js/main.js?v=64"
       }
     }
   </script>
@@ -168,11 +168,11 @@
                   <span class="seg-label">📱 Handy-Button-Größe</span>
                   <span class="mixer-pct" id="val-touch-size">100% · Normal</span>
                 </div>
-                <div class="seg-buttons seg-buttons-4" id="seg-touch-size">
-                  <button type="button" class="seg-btn" data-touchsize="80">S · 80%</button>
-                  <button type="button" class="seg-btn active" data-touchsize="100">M · 100%</button>
-                  <button type="button" class="seg-btn" data-touchsize="120">L · 120%</button>
-                  <button type="button" class="seg-btn" data-touchsize="140">XL · 140%</button>
+                <div class="seg-buttons seg-touch-grid" id="seg-touch-size">
+                  <button type="button" class="seg-btn" data-touchsize="80">S 80%</button>
+                  <button type="button" class="seg-btn active" data-touchsize="100">M 100%</button>
+                  <button type="button" class="seg-btn" data-touchsize="120">L 120%</button>
+                  <button type="button" class="seg-btn" data-touchsize="140">XL 140%</button>
                 </div>
                 <input type="range" id="slider-touch-size" class="mixer-range" min="70" max="145" step="5" value="100" aria-label="Handy-Button-Größe">
                 <div class="touch-size-preview" id="touch-size-preview" aria-hidden="true">
@@ -875,6 +875,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=63"></script>
+  <script type="module" src="./js/main.js?v=64"></script>
 </body>
 </html>
