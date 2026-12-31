@@ -1075,7 +1075,9 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   // so drifting slightly north before the finish line guides you straight to the checkered flag instead of into the pit wall!
   if (car.isPlayer && (isPlayerFinalLap || !pitStopsEnabled) && postQ.lateral < 0 && !postQ.onBranch) {
     const inPitMouthX =
-      car.x > track.pitSamples[0].x - 14 && car.x < track.pitSamples[track.pitSamples.length - 1].x + 14;
+      Math.abs(car.z - track.pitCenterPoint.z) < 28 &&
+      car.x > track.pitSamples[0].x - 14 &&
+      car.x < track.pitSamples[track.pitSamples.length - 1].x + 14;
     if (inPitMouthX) {
       const s0 = track.samples[postQ.index];
       const closedNorthLim = (s0.wallOffNeg ?? track.wallOffset) - 1.48;

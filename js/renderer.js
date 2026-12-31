@@ -512,12 +512,12 @@ export class GameRenderer {
     if (skirtL) group.add(new THREE.Mesh(skirtL, skirtMat));
     if (skirtR) group.add(new THREE.Mesh(skirtR, skirtMat));
 
-    // 3. Runoff shoulders following exact 3D elevation (flush -0.08m shoulder, strictly inside smooth barriers!)
+    // 3. Runoff shoulders following exact 3D elevation & outer-corner widening (strictly inside 1:1 solid barriers!)
     if (track.theme === 'classic' || track.theme === 'eifel' || track.theme === 'park' || track.theme === 'sakura' || track.theme === 'brazil' || track.theme === 'volcano' || track.theme === 'arctic') {
       const runoffGeo = createRibbonGeometry(
         track.samples, true,
-        -(track.halfWidth + track.curbWidth + 4.2),
-        track.halfWidth + track.curbWidth + 4.2,
+        (s) => -((s.wallOffNeg ?? track.wallOffset) - 0.05),
+        (s) => (s.wallOffPos ?? track.wallOffset) - 0.05,
         -0.08, 20, true
       );
       group.add(new THREE.Mesh(runoffGeo, new THREE.MeshLambertMaterial({ color: env.runoffColor })));
@@ -525,34 +525,34 @@ export class GameRenderer {
     } else if (track.theme === 'dune' || track.theme === 'california') {
       const sandGeo = createRibbonGeometry(
         track.samples, true,
-        -(track.halfWidth + track.curbWidth + 7.5),
-        track.halfWidth + track.curbWidth + 7.5,
+        (s) => -((s.wallOffNeg ?? track.wallOffset) - 0.05),
+        (s) => (s.wallOffPos ?? track.wallOffset) - 0.05,
         -0.08, 24, true
       );
       group.add(new THREE.Mesh(sandGeo, new THREE.MeshLambertMaterial({ color: env.runoffColor })));
     }
 
-    // 3. Left & Right Curbs (y = 0.016 — sleek bevel flush alongside asphalt, zero z-fighting on steep climbs!)
+    // 3. Left & Right Curbs (y = 0.016 — flush alongside widened outer-corner asphalt!)
     const curbTex = createCurbTexture(env.curbA, env.curbB);
     this.trackResources.textures.push(curbTex);
     const curbMat = new THREE.MeshLambertMaterial({ map: curbTex });
 
     const leftCurbGeo = createRibbonGeometry(
       track.samples, true,
-      -(track.halfWidth + track.curbWidth),
-      -track.halfWidth + 0.15,
+      (s) => -((s.halfNeg ?? track.halfWidth) + track.curbWidth),
+      (s) => -(s.halfNeg ?? track.halfWidth) + 0.15,
       0.016, 5.4
     );
     const rightCurbGeo = createRibbonGeometry(
       track.samples, true,
-      track.halfWidth - 0.15,
-      track.halfWidth + track.curbWidth,
+      (s) => (s.halfPos ?? track.halfWidth) - 0.15,
+      (s) => (s.halfPos ?? track.halfWidth) + track.curbWidth,
       0.016, 5.4
     );
     group.add(new THREE.Mesh(leftCurbGeo, curbMat));
     group.add(new THREE.Mesh(rightCurbGeo, curbMat));
 
-    // 4. Main Asphalt / Polished Garage Concrete Surface (y = 0.05) with dynamic wet-sheen capability!
+    // 4. Main Asphalt / Polished Garage Concrete Surface (y = 0.05) — smoothly widens on corner outsides for drifting!
     const asphaltTex =
       track.theme === 'garage'
         ? createGarageConcreteTexture(env.asphaltColor)
@@ -567,8 +567,8 @@ export class GameRenderer {
     this.roadAsphaltMats.push(asphaltMat);
     const roadGeo = createRibbonGeometry(
       track.samples, true,
-      -track.halfWidth,
-      track.halfWidth,
+      (s) => -(s.halfNeg ?? track.halfWidth),
+      (s) => s.halfPos ?? track.halfWidth,
       0.05, 16
     );
     group.add(new THREE.Mesh(roadGeo, asphaltMat));
@@ -4837,6 +4837,8 @@ export class GameRenderer {
 function createRibbonGeometry(samples, closed, leftOffset, rightOffset, yOffset, uvTileLength, clampToWall = false) {
   const n = samples.length;
   const segCount = closed ? n : n - 1;
+  const leftIsFn = typeof leftOffset === 'function';
+  const rightIsFn = typeof rightOffset === 'function';
   const positions = new Float32Array((segCount + 1) * 2 * 3);
   const uvs = new Float32Array((segCount + 1) * 2 * 2);
   const indices = [];
@@ -4848,8 +4850,8 @@ function createRibbonGeometry(samples, closed, leftOffset, rightOffset, yOffset,
     const elevL = (s.yLeft ?? s.y ?? 0) + yOffset;
     const elevR = (s.yRight ?? s.y ?? 0) + yOffset;
 
-    let lo = leftOffset;
-    let ro = rightOffset;
+    let lo = leftIsFn ? leftOffset(s) : leftOffset;
+    let ro = rightIsFn ? rightOffset(s) : rightOffset;
     if (clampToWall) {
       if (s.wallOffPos !== undefined && ro > s.wallOffPos - 0.1) ro = s.wallOffPos - 0.1;
       if (s.wallOffNeg !== undefined && lo < -(s.wallOffNeg - 0.1)) lo = -(s.wallOffNeg - 0.1);
@@ -5212,8 +5214,8 @@ function createEmbankmentGeometry(track, samples, sideOffset, depth = 10, closed
 
   const getPt = (s) => {
     let off = sideOffset;
-    if (off > 0 && s.wallOffPos !== undefined) off = Math.min(off, s.wallOffPos - 0.15);
-    if (off < 0 && s.wallOffNeg !== undefined) off = Math.max(off, -(s.wallOffNeg - 0.15));
+    if (off > 0 && s.wallOffPos !== undefined) off = s.wallOffPos - 0.12;
+    if (off < 0 && s.wallOffNeg !== undefined) off = -(s.wallOffNeg - 0.12);
     return {
       x: s.x + s.nx * off,
       z: s.z + s.nz * off,
