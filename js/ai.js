@@ -25,11 +25,12 @@ function computeOptimalTargetSpeed(car, track, profile, diff, pitStopsEnabled, w
     (1 - (car.damage || 0) * PHYSICS.maxDamageSpeedLoss);
   const comp = TIRE_COMPOUNDS[car.tireCompound] || TIRE_COMPOUNDS.soft;
   const compGrip = comp.gripMul * (1 - wetness) + comp.wetGripMul * wetness;
+  const tireCliff = PHYSICS.tireCliffHealth ?? 25;
   const tireGripFactor =
-    (pitStopsEnabled && car.tireHealth < PHYSICS.tireCliffHealth
-      ? 0.80 + 0.17 * (car.tireHealth / PHYSICS.tireCliffHealth)
+    (pitStopsEnabled && car.tireHealth < tireCliff
+      ? 0.80 + 0.17 * (car.tireHealth / tireCliff)
       : pitStopsEnabled
-      ? 0.94 + 0.06 * Math.min(1, (car.tireHealth - PHYSICS.tireCliffHealth) / (100 - PHYSICS.tireCliffHealth))
+      ? 0.94 + 0.06 * Math.min(1, (car.tireHealth - tireCliff) / (100 - tireCliff))
       : 1.0) * compGrip;
 
   // Natural human-like cornering speed (varies slightly per corner via aiCornerPaceMul so bots aren't robotic!)
@@ -70,11 +71,12 @@ function computeBranchTargetSpeed(car, track, branch, branchS, profile, diff, pi
     (1 - (car.damage || 0) * PHYSICS.maxDamageSpeedLoss);
   const comp = TIRE_COMPOUNDS[car.tireCompound] || TIRE_COMPOUNDS.soft;
   const compGrip = comp.gripMul * (1 - wetness) + comp.wetGripMul * wetness;
+  const tireCliff = PHYSICS.tireCliffHealth ?? 25;
   const tireGripFactor =
-    (pitStopsEnabled && car.tireHealth < PHYSICS.tireCliffHealth
-      ? 0.80 + 0.17 * (car.tireHealth / PHYSICS.tireCliffHealth)
+    (pitStopsEnabled && car.tireHealth < tireCliff
+      ? 0.80 + 0.17 * (car.tireHealth / tireCliff)
       : pitStopsEnabled
-      ? 0.94 + 0.06 * Math.min(1, (car.tireHealth - PHYSICS.tireCliffHealth) / (100 - PHYSICS.tireCliffHealth))
+      ? 0.94 + 0.06 * Math.min(1, (car.tireHealth - tireCliff) / (100 - tireCliff))
       : 1.0) * compGrip;
 
   const cornerImperf = car.aiCornerPaceMul ?? 1.0;
