@@ -13,21 +13,21 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=64">
+  <link rel="stylesheet" href="./css/style.css?v=65">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=64",
-        "./js/tracks.js": "./js/tracks.js?v=64",
-        "./js/physics.js": "./js/physics.js?v=64",
-        "./js/ai.js": "./js/ai.js?v=64",
-        "./js/ghost.js": "./js/ghost.js?v=64",
-        "./js/renderer.js": "./js/renderer.js?v=64",
-        "./js/audio.js": "./js/audio.js?v=64",
-        "./js/championship.js": "./js/championship.js?v=64",
-        "./js/ui.js": "./js/ui.js?v=64",
-        "./js/main.js": "./js/main.js?v=64"
+        "./js/config.js": "./js/config.js?v=65",
+        "./js/tracks.js": "./js/tracks.js?v=65",
+        "./js/physics.js": "./js/physics.js?v=65",
+        "./js/ai.js": "./js/ai.js?v=65",
+        "./js/ghost.js": "./js/ghost.js?v=65",
+        "./js/renderer.js": "./js/renderer.js?v=65",
+        "./js/audio.js": "./js/audio.js?v=65",
+        "./js/championship.js": "./js/championship.js?v=65",
+        "./js/ui.js": "./js/ui.js?v=65",
+        "./js/main.js": "./js/main.js?v=65"
       }
     }
   </script>
@@ -463,60 +463,100 @@
 
   <!-- Pause Overlay -->
   <div id="pause-overlay" class="overlay modal-overlay hidden">
-    <div class="modal-card compact-modal pause-modal">
-      <h2>Pause</h2>
-      <p id="pause-subtitle" class="modal-sub">Classic GP-Kurs</p>
+    <div class="modal-card pause-modal">
+      <div class="pause-header">
+        <h2>Pause</h2>
+        <p id="pause-subtitle" class="modal-sub">Classic GP-Kurs</p>
+      </div>
 
-      <div class="pause-sound-box" id="pause-sound-box">
-        <div class="sound-mixer-head">
-          <span class="seg-label">🔊 Sound</span>
-          <button id="btn-pause-sound-toggle" class="sound-master-toggle active" type="button" aria-label="Ton an oder aus">
-            <span class="toggle-pill" id="pill-pause-sound">AN</span>
-          </button>
+      <div class="pause-grid">
+        <!-- Left Column: Dedicated Steering & Controls Settings -->
+        <div class="pause-box pause-controls-box" id="pause-controls-box">
+          <div class="sound-mixer-head">
+            <span class="seg-label">🎮 Lenkung &amp; Steuerung</span>
+          </div>
+
+          <div class="pause-ctrl-group">
+            <div class="mixer-head-row">
+              <span class="pause-ctrl-name">Lenkstärke</span>
+              <span class="mixer-pct" id="val-pause-steer-sens">100% · Ausgewogen</span>
+            </div>
+            <input type="range" id="pause-steer-sens" class="mixer-range pause-steer-range" min="40" max="130" step="5" value="100" aria-label="Lenkstärke">
+            <div class="steer-ends">
+              <span>Sanft (40%)</span>
+              <span>Standard</span>
+              <span>Direkt (130%)</span>
+            </div>
+          </div>
+
+          <div class="pause-ctrl-group">
+            <div class="mixer-head-row">
+              <span class="pause-ctrl-name">📱 Button-Größe</span>
+              <span class="mixer-pct" id="val-pause-touch-size">100%</span>
+            </div>
+            <input type="range" id="pause-touch-size" class="mixer-range pause-touch-range" min="70" max="145" step="5" value="100" aria-label="Button-Größe">
+            <div class="seg-buttons seg-touch-grid pause-size-pills" id="pause-seg-touch-size">
+              <button type="button" class="seg-btn" data-touchsize="80">S</button>
+              <button type="button" class="seg-btn active" data-touchsize="100">M</button>
+              <button type="button" class="seg-btn" data-touchsize="120">L</button>
+              <button type="button" class="seg-btn" data-touchsize="140">XL</button>
+            </div>
+          </div>
+
+          <div class="pause-toggle-row">
+            <button id="btn-pause-driftmode" class="pause-mini-toggle" type="button">
+              <span>Drift-Modus</span>
+              <span class="toggle-pill" id="pill-pause-driftmode">GRIP</span>
+            </button>
+            <button id="btn-pause-autogas" class="pause-mini-toggle" type="button">
+              <span>Auto-Gas</span>
+              <span class="toggle-pill" id="pill-pause-autogas">AUS</span>
+            </button>
+          </div>
         </div>
-        <div class="mixer-sliders compact-mixer" id="pause-mixer-sliders">
-          <label class="mixer-row">
-            <span class="mixer-name">Gesamt</span>
-            <input type="range" id="pause-vol-master" class="mixer-range" min="0" max="100" step="5" value="85">
-            <span class="mixer-pct" id="val-pause-master">85%</span>
-          </label>
-          <label class="mixer-row">
-            <span class="mixer-name">Musik</span>
-            <input type="range" id="pause-vol-music" class="mixer-range" min="0" max="100" step="5" value="100">
-            <span class="mixer-pct" id="val-pause-music">100%</span>
-          </label>
-          <label class="mixer-row">
-            <span class="mixer-name">Motor</span>
-            <input type="range" id="pause-vol-engine" class="mixer-range" min="0" max="100" step="5" value="100">
-            <span class="mixer-pct" id="val-pause-engine">100%</span>
-          </label>
-          <label class="mixer-row">
-            <span class="mixer-name">Reifen</span>
-            <input type="range" id="pause-vol-tires" class="mixer-range" min="0" max="100" step="5" value="100">
-            <span class="mixer-pct" id="val-pause-tires">100%</span>
-          </label>
-          <label class="mixer-row">
-            <span class="mixer-name">Effekte</span>
-            <input type="range" id="pause-vol-sfx" class="mixer-range" min="0" max="100" step="5" value="100">
-            <span class="mixer-pct" id="val-pause-sfx">100%</span>
-          </label>
-          <label class="mixer-row">
-            <span class="mixer-name">🎮 Lenkung</span>
-            <input type="range" id="pause-steer-sens" class="mixer-range" min="40" max="130" step="5" value="100">
-            <span class="mixer-pct" id="val-pause-steer-sens">100%</span>
-          </label>
-          <label class="mixer-row">
-            <span class="mixer-name">📱 Buttons</span>
-            <input type="range" id="pause-touch-size" class="mixer-range" min="70" max="145" step="5" value="100">
-            <span class="mixer-pct" id="val-pause-touch-size">100%</span>
-          </label>
+
+        <!-- Right Column: Sound Mixer -->
+        <div class="pause-box pause-sound-box" id="pause-sound-box">
+          <div class="sound-mixer-head">
+            <span class="seg-label">🔊 Sound</span>
+            <button id="btn-pause-sound-toggle" class="sound-master-toggle active" type="button" aria-label="Ton an oder aus">
+              <span class="toggle-pill" id="pill-pause-sound">AN</span>
+            </button>
+          </div>
+          <div class="mixer-sliders compact-mixer" id="pause-mixer-sliders">
+            <label class="mixer-row">
+              <span class="mixer-name">Gesamt</span>
+              <input type="range" id="pause-vol-master" class="mixer-range" min="0" max="100" step="5" value="85">
+              <span class="mixer-pct" id="val-pause-master">85%</span>
+            </label>
+            <label class="mixer-row">
+              <span class="mixer-name">Musik</span>
+              <input type="range" id="pause-vol-music" class="mixer-range" min="0" max="100" step="5" value="100">
+              <span class="mixer-pct" id="val-pause-music">100%</span>
+            </label>
+            <label class="mixer-row">
+              <span class="mixer-name">Motor</span>
+              <input type="range" id="pause-vol-engine" class="mixer-range" min="0" max="100" step="5" value="100">
+              <span class="mixer-pct" id="val-pause-engine">100%</span>
+            </label>
+            <label class="mixer-row">
+              <span class="mixer-name">Reifen</span>
+              <input type="range" id="pause-vol-tires" class="mixer-range" min="0" max="100" step="5" value="100">
+              <span class="mixer-pct" id="val-pause-tires">100%</span>
+            </label>
+            <label class="mixer-row">
+              <span class="mixer-name">Effekte</span>
+              <input type="range" id="pause-vol-sfx" class="mixer-range" min="0" max="100" step="5" value="100">
+              <span class="mixer-pct" id="val-pause-sfx">100%</span>
+            </label>
+          </div>
         </div>
       </div>
 
-      <div class="modal-actions-col">
+      <div class="pause-actions-row">
+        <button id="btn-quit-menu" class="btn btn-ghost" type="button">🏠 Menü</button>
+        <button id="btn-restart" class="btn btn-secondary" type="button">↻ Neustart</button>
         <button id="btn-resume" class="btn btn-primary" type="button">▶ Weiterfahren</button>
-        <button id="btn-restart" class="btn btn-secondary" type="button">↻ Rennen neu starten</button>
-        <button id="btn-quit-menu" class="btn btn-ghost" type="button">🏠 Hauptmenü</button>
       </div>
     </div>
   </div>
@@ -875,6 +915,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=64"></script>
+  <script type="module" src="./js/main.js?v=65"></script>
 </body>
 </html>

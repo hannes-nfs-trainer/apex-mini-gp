@@ -3465,46 +3465,155 @@ html, body {
   margin-top: -2px;
 }
 
-/* Pause Overlay Compact Sound Mixer */
+/* Pause Overlay — Clean 2-Column Landscape Layout (Steering & Controls + Sound Mixer) */
 .pause-modal {
-  width: min(350px, 94vw);
+  width: min(620px, 94vw);
+  max-height: 94vh;
   overflow-y: auto;
   touch-action: pan-y;
+  gap: 10px;
+  padding: 14px 16px;
 }
 
+.pause-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pause-header h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.pause-header .modal-sub {
+  margin: 0;
+  font-size: 12px;
+}
+
+.pause-grid {
+  display: grid;
+  grid-template-columns: 1.08fr 1fr;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.pause-box,
 .pause-sound-box {
   background: rgba(255, 255, 255, 0.045);
   border: 1px solid rgba(255, 255, 255, 0.11);
   border-radius: 12px;
-  padding: 8px 10px;
+  padding: 9px 11px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 4px;
+  gap: 7px;
   text-align: left;
 }
 
-.compact-mixer .mixer-row {
-  grid-template-columns: 64px 1fr 32px;
-  gap: 6px;
+.pause-ctrl-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pause-ctrl-name {
+  font-size: 11px;
+  font-weight: 700;
+  color: #dbe4f3;
+}
+
+.pause-steer-range {
+  accent-color: #38bdf8;
+}
+
+.pause-touch-range {
+  accent-color: #a855f7;
+}
+
+.pause-size-pills .seg-btn {
+  padding: 4px 2px;
   font-size: 10.5px;
 }
 
+.pause-toggle-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.pause-mini-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: #dbe4f3;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.pause-mini-toggle.active {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: #ffffff;
+}
+
+.pause-mini-toggle.active .toggle-pill {
+  background: var(--green);
+  color: #052e16;
+}
+
+.pause-actions-row {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  gap: 8px;
+  align-items: center;
+}
+
+.compact-mixer .mixer-row {
+  grid-template-columns: 60px 1fr 34px;
+  gap: 6px;
+  font-size: 11px;
+}
+
 .compact-mixer .mixer-range {
-  height: 16px;
+  height: 17px;
+}
+
+@media (max-width: 580px) {
+  .pause-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-height: 460px) {
   .pause-modal {
-    gap: 5px;
-    padding: 11px 14px;
+    gap: 7px;
+    padding: 10px 13px;
+    width: min(600px, 94vw);
   }
-  .pause-modal h2 {
-    font-size: 18px;
+  .pause-header h2 {
+    font-size: 16px;
   }
+  .pause-header .modal-sub {
+    font-size: 11px;
+  }
+  .pause-box,
   .pause-sound-box {
-    padding: 6px 8px;
-    gap: 4px;
+    padding: 7px 9px;
+    gap: 5px;
+  }
+  .pause-actions-row .btn {
+    padding: 7px 12px;
+    font-size: 12.5px;
   }
   .compact-mixer {
     gap: 3px;

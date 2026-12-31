@@ -131,8 +131,12 @@ export class UIController {
       valTouchSize: document.getElementById('val-touch-size'),
       pauseTouchSize: document.getElementById('pause-touch-size'),
       valPauseTouchSize: document.getElementById('val-pause-touch-size'),
-      segTouchSize: Array.from(document.querySelectorAll('#seg-touch-size .seg-btn')),
+      segTouchSize: Array.from(document.querySelectorAll('#seg-touch-size .seg-btn, #pause-seg-touch-size .seg-btn')),
       touchSizePreview: document.getElementById('touch-size-preview'),
+      btnPauseDriftmode: document.getElementById('btn-pause-driftmode'),
+      pillPauseDriftmode: document.getElementById('pill-pause-driftmode'),
+      btnPauseAutogas: document.getElementById('btn-pause-autogas'),
+      pillPauseAutogas: document.getElementById('pill-pause-autogas'),
       soundSliders: {
         masterVolume: {
           menu: document.getElementById('slider-vol-master'),
@@ -504,6 +508,13 @@ export class UIController {
       this.cb.onToggleHandlingMode();
     });
 
+    if (this.els.btnPauseDriftmode) {
+      this.els.btnPauseDriftmode.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        this.cb.onToggleHandlingMode();
+      });
+    }
+
     this.els.togglePitstops.addEventListener('click', () => {
       this.cb.onUnlockAudio();
       this.cb.onToggleSetting('pitStopsEnabled');
@@ -513,6 +524,13 @@ export class UIController {
       this.cb.onUnlockAudio();
       this.cb.onToggleSetting('autoGas');
     });
+
+    if (this.els.btnPauseAutogas) {
+      this.els.btnPauseAutogas.addEventListener('click', () => {
+        this.cb.onUnlockAudio();
+        this.cb.onToggleSetting('autoGas');
+      });
+    }
 
     this.els.toggleSound.addEventListener('click', () => {
       this.cb.onUnlockAudio();
@@ -1575,12 +1593,24 @@ export class UIController {
     const isDrift = settings.handlingMode === 'drift';
     this.els.toggleDriftmode.classList.toggle('active', isDrift);
     this.els.pillDriftmode.textContent = isDrift ? 'DRIFT' : 'GRIP';
+    if (this.els.btnPauseDriftmode) {
+      this.els.btnPauseDriftmode.classList.toggle('active', isDrift);
+    }
+    if (this.els.pillPauseDriftmode) {
+      this.els.pillPauseDriftmode.textContent = isDrift ? 'DRIFT' : 'GRIP';
+    }
 
     this.els.togglePitstops.classList.toggle('active', settings.pitStopsEnabled);
     this.els.pillPitstops.textContent = settings.pitStopsEnabled ? 'AN' : 'AUS';
 
     this.els.toggleAutogas.classList.toggle('active', settings.autoGas);
     this.els.pillAutogas.textContent = settings.autoGas ? 'AN' : 'AUS';
+    if (this.els.btnPauseAutogas) {
+      this.els.btnPauseAutogas.classList.toggle('active', settings.autoGas);
+    }
+    if (this.els.pillPauseAutogas) {
+      this.els.pillPauseAutogas.textContent = settings.autoGas ? 'AN' : 'AUS';
+    }
     if (this.els.touchGasBtn) {
       this.els.touchGasBtn.classList.toggle('auto-active', settings.autoGas);
     }
@@ -1650,7 +1680,7 @@ export class UIController {
       this.els.valSteerSens.textContent = `${steerSens}% · ${tag}`;
     }
     if (this.els.valPauseSteerSens) {
-      this.els.valPauseSteerSens.textContent = `${steerSens}%`;
+      this.els.valPauseSteerSens.textContent = `${steerSens}% · ${tag}`;
     }
 
     // Sync Mobile Touch Button Size (Options + Pause + Live CSS --touch-scale!)
