@@ -2998,16 +2998,16 @@ export class GameRenderer {
       if (br.forkNoseSample) {
         const ns = br.forkNoseSample;
         const noseSide = -(br.side || -1);
-        const nx = ns.x + ns.nx * noseSide * (br.halfWidth + br.curbWidth + 1.4);
-        const nz = ns.z + ns.nz * noseSide * (br.halfWidth + br.curbWidth + 1.4);
+        const nx = ns.x + ns.nx * noseSide * (br.halfWidth + br.curbWidth + 2.4);
+        const nz = ns.z + ns.nz * noseSide * (br.halfWidth + br.curbWidth + 2.4);
         const ny = ns.y || 0;
         const marker = new THREE.Group();
         marker.position.set(nx, ny, nz);
         marker.rotation.y = Math.atan2(ns.tx, ns.tz);
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.82, 0.96, 1.05, 8), bollardBaseMat);
-        base.position.y = 0.52;
-        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.84, 0.34, 8), bollardCapMat);
-        cap.position.y = 1.22;
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.80, 1.0, 8), bollardBaseMat);
+        base.position.y = 0.50;
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.70, 0.70, 0.30, 8), bollardCapMat);
+        cap.position.y = 1.15;
         marker.add(base, cap);
         group.add(marker);
       }

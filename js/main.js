@@ -346,6 +346,7 @@ class ApexMiniGP {
       startCompound: s.startCompound || 'soft',
       dynamicWeather: !isSolo && s.dynamicWeather !== false,
       qualifyingEnabled: !!s.qualifyingEnabled,
+      autoGas: !!s.autoGas,
       steerSensitivity: (Number.isFinite(s.steerSensitivity) ? s.steerSensitivity : 100) / 100,
       weather: this.weather,
       isSoloSession: isSolo,

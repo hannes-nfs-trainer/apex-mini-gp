@@ -167,6 +167,95 @@ function wrapAngle(a) {
   return a;
 }
 
+/**
+ * Predictive Smart Auto-Gas Corner Throttle Assist (Player Auto-Gas mode only):
+ * Scans upcoming main-track OR active-branch curvature ahead and smoothly lifts off / trail-brakes
+ * into tight corners & hairpins so ALL 23 tracks (incl. Monaco, Mt. Fuji, Stelvio, Nürburgring & curvy shortcuts)
+ * are cleanly drivable & driftable with Auto-Gas, while keeping 100% full throttle on straights & exits!
+ */
+function computeAutoGasCornerAssist(car, track, q, fwdSpeed, rawSteer, handlingMode, wetness, compound, pitStopsEnabled) {
+  if (fwdSpeed <= 14.5) return { throttle: 1, brake: 0 };
+
+  const onBranch = Boolean(q.onBranch && q.branch);
+  const br = onBranch ? q.branch : null;
+  const brStartS = br ? (q.branchQuery?.sample?.s ?? q.sample?.s ?? 0) : 0;
+  const mainBaseS = q.mainSample ? q.mainSample.s : (q.sample ? q.sample.s : car.trackS);
+
+  const sampleAhead = (dist) => {
+    if (br) {
+      const targetBrS = brStartS + dist;
+      if (targetBrS <= br.totalLength) {
+        return sampleBranchAtS(br, targetBrS);
+      }
+      const overflow = targetBrS - br.totalLength;
+      return sampleTrackAtS(track, br.endU * track.totalLength + overflow);
+    }
+    return sampleTrackAtS(track, mainBaseS + dist);
+  };
+
+  // Grip-adjusted lateral speed budget: fast & aggressive enough for lively drifting & competitive pace,
+  // yet safe enough to clear tight 12-20m hairpins (Monaco, Stelvio, Mt. Fuji, Tokyo Garage) cleanly!
+  let latBudget = handlingMode === 'drift' ? 27.5 : 26.0;
+  if (wetness > 0.1 && compound.id !== 'wet') {
+    latBudget *= 1 - wetness * 0.28;
+  }
+  if (pitStopsEnabled && car.tireHealth < 25) {
+    latBudget *= 0.80 + 0.20 * (car.tireHealth / 25);
+  }
+  // Slightly tighter safety margin on narrow walled street/garage/mountain courses & twisty narrow shortcut branches
+  const isTightWalled =
+    onBranch || track.halfWidth <= 9.2 || track.theme === 'harbor' || track.theme === 'garage' || track.theme === 'night';
+  if (isTightWalled) latBudget *= onBranch ? 0.72 : 0.91;
+
+  // Progressive comfortable deceleration budget (stronger braking margin on steep downhill approaches!)
+  const curSlope = q.sample?.slope || 0;
+  const downhillPenalty = curSlope < -0.04 ? Math.min(0.24, Math.abs(curSlope) * 1.4) : 0;
+  const comfortDecel = (onBranch ? 22.0 : 25.0) * (1 - downhillPenalty);
+
+  let vTarget = PHYSICS.maxSpeed * 1.25;
+  const lookDists = onBranch ? [6, 14, 24, 38, 54, 72] : [8, 18, 30, 46, 66, 88];
+  const halfChord = onBranch ? 5.0 : 6.5;
+
+  for (let i = 0; i < lookDists.length; i++) {
+    const d = lookDists[i];
+    const pA = sampleAhead(Math.max(0, d - halfChord));
+    const pB = sampleAhead(d + halfChord);
+    const hA = Math.atan2(pA.tx, pA.tz);
+    const hB = Math.atan2(pB.tx, pB.tz);
+    const dHead = Math.abs(wrapAngle(hB - hA));
+    const chordLen = Math.hypot(pB.x - pA.x, pB.z - pA.z) || (halfChord * 2);
+    const curv = dHead / Math.max(6, chordLen);
+    if (curv < 0.0065) continue;
+
+    // Account for downhill slope at the corner itself too
+    const cornerSlope = ((pA.slope || 0) + (pB.slope || 0)) * 0.5;
+    const slopeFactor = cornerSlope < -0.04 ? (1 - Math.min(0.18, Math.abs(cornerSlope) * 0.95)) : 1.0;
+    const vApex = Math.max(15.5, Math.min(PHYSICS.maxSpeed * 1.15, Math.sqrt((latBudget * slopeFactor) / curv)));
+    const distToBrake = Math.max(0, d - 7.5);
+    const vAllowed = Math.sqrt(vApex * vApex + 2 * comfortDecel * distToBrake);
+    if (vAllowed < vTarget) vTarget = vAllowed;
+  }
+
+  // Gentle mid-corner steer modulation: if player holds very hard steer while still carrying excess speed,
+  // slightly ease throttle so the nose bites the apex instead of pushing wide into the outer wall
+  if (Math.abs(rawSteer) > 0.78 && fwdSpeed > 26) {
+    const steerCap = 36 + (1 - Math.min(1, (Math.abs(rawSteer) - 0.78) / 0.22)) * 18;
+    if (steerCap < vTarget) vTarget = Math.min(vTarget, (vTarget + steerCap) * 0.5);
+  }
+
+  const excess = fwdSpeed - vTarget;
+  if (excess <= 0) {
+    return { throttle: 1, brake: 0 };
+  }
+  if (excess < 3.4) {
+    // Silky lift-off phase into flowing bends
+    return { throttle: Math.max(0.10, 1 - excess / 3.6), brake: 0 };
+  }
+  // Smooth progressive corner braking right into ideal apex / drift speed
+  const autoBrake = Math.min(0.78, (excess - 2.4) / 11.0);
+  return { throttle: 0, brake: autoBrake };
+}
+
 function smoothstep(edge0, edge1, x) {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
@@ -470,9 +559,19 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   }
 
   const wantReverse = Boolean(controls.reverse);
-  const rawThrottle = wantReverse ? 0 : Math.max(0, Math.min(1, controls.throttle || 0));
-  const rawBrake = wantReverse ? 1 : Math.max(0, Math.min(1, controls.brake || 0));
+  const manualBrake = wantReverse ? 1 : Math.max(0, Math.min(1, controls.brake || 0));
   const rawSteer = Math.max(-1, Math.min(1, controls.steer || 0));
+  let rawThrottle = wantReverse ? 0 : Math.max(0, Math.min(1, controls.throttle || 0));
+  let rawBrake = manualBrake;
+
+  // Smart Adaptive Auto-Gas Corner Assist: prevents slamming into tight hairpins at 300 km/h when Auto-Gas is ON!
+  if (car.isPlayer && options.autoGas && !wantReverse && manualBrake < 0.05 && rawThrottle > 0.5 && !isOffroad) {
+    const assist = computeAutoGasCornerAssist(
+      car, track, q, fwdSpeed, rawSteer, handlingMode, wetness, compound, pitStopsEnabled
+    );
+    rawThrottle = Math.min(rawThrottle, assist.throttle);
+    rawBrake = Math.max(rawBrake, assist.brake);
+  }
 
   // Cut residual throttle IMMEDIATELY when braking or reversing (prevents Auto-Gas from fighting reverse gear!)
   if (rawBrake > 0.1 || wantReverse) {
@@ -707,7 +806,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       fwdSpeed -= decel * brake * dt;
       if (fwdSpeed < 0) fwdSpeed = 0;
       car.reverseHoldTimer = 0;
-    } else if (rawBrake > 0.1) {
+    } else if (manualBrake > 0.1) {
       // Short 0.15s hold when slow/stuck cleanly engages strong Reverse Gear (even on steep hills or against walls!)
       car.reverseHoldTimer = (car.reverseHoldTimer || 0) + dt;
       if (car.reverseHoldTimer > 0.15) {

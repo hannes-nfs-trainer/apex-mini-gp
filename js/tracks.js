@@ -1529,12 +1529,13 @@ export const TRACK_DEFS = [
         curbWidth: 0.95,
         wallOffset: 8.8,
         startU: 0.45,
-        endU: 0.74,
+        endU: 0.68,
         side: -1,
         midPoints: [
           [32, -104, 21.8],
           [-44, -68, 17.5],
-          [-128, -82, 14.0]
+          [-134, -92, 14.8],
+          [-194, -56, 13.0]
         ]
       }
     ],
@@ -2474,10 +2475,10 @@ function buildTrackBranches(track, branchDefs) {
       samples[i].slope = (next.y - prev.y) / span;
     }
 
-    // Find the clean divider island nose right where branch separates from main road
-    let forkNoseSample = samples[Math.floor(samples.length * 0.14)];
-    for (let i = 4; i < samples.length * 0.4; i++) {
-      if (samples[i].distToMain >= track.halfWidth + bd.halfWidth + 2.5) {
+    // Find the clean divider island nose well clear of both roads so entering a shortcut NEVER snags!
+    let forkNoseSample = null;
+    for (let i = 4; i < samples.length * 0.45; i++) {
+      if (samples[i].distToMain >= track.halfWidth + bd.halfWidth + 5.8) {
         forkNoseSample = samples[i];
         break;
       }
@@ -2609,9 +2610,9 @@ function populateTrackObstacles(track) {
       if (!br.forkNoseSample) continue;
       const ns = br.forkNoseSample;
       const noseSide = -(br.side || -1);
-      const nx = ns.x + ns.nx * noseSide * (br.halfWidth + br.curbWidth + 1.4);
-      const nz = ns.z + ns.nz * noseSide * (br.halfWidth + br.curbWidth + 1.4);
-      obs.push({ type: 'circle', kind: 'bollard', x: nx, z: nz, r: 1.05 });
+      const nx = ns.x + ns.nx * noseSide * (br.halfWidth + br.curbWidth + 2.4);
+      const nz = ns.z + ns.nz * noseSide * (br.halfWidth + br.curbWidth + 2.4);
+      obs.push({ type: 'circle', kind: 'bollard', x: nx, z: nz, r: 0.80 });
     }
   }
 
