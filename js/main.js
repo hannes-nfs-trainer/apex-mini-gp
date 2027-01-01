@@ -135,6 +135,7 @@ class ApexMiniGP {
     this.finishCooldown = 0;
     this.lastResult = null;
     this.prevPlayerLap = 1;
+    this.prevPlayerPosition = 1;
     this.radioPitWarned = false;
     this.radioRuinedWarned = false;
     this.rivalAlertCooldown = 0;
@@ -162,8 +163,10 @@ class ApexMiniGP {
     this._sortedCars = [];
     this._hudExtras = { sessionMode: 'race', weather: null, ghostData: null, pitMinigame: null, showCarHud: true };
     this._renderExtras = { weather: null, rivalDriverId: null, ghostPose: null, showRacingLine: true };
+    this._musicCtx = { cars: null, wetness: 0, isFinalLap: false, countdownStep: 0 };
 
     this.renderer.loadTrack(this.currentTrack);
+    this.audio.setTrackMusicTheme(this.currentTrack.theme || 'classic');
     this.renderer.setRacingLineVisible(this.saveData.settings.dynamicRacingLine !== false);
     this.ui.renderMenu(this.saveData);
     this.ui.showScreen('menu');
@@ -482,6 +485,7 @@ class ApexMiniGP {
     this.renderer.disposeCars();
     this.currentTrack = buildTrack(def.id);
     this.renderer.loadTrack(this.currentTrack);
+    this.audio.setTrackMusicTheme(this.currentTrack.theme || 'classic');
     this.renderer.enterFlyoverMode();
 
     this.flyover.trackIndex = idx;
@@ -627,6 +631,7 @@ class ApexMiniGP {
     this.weather = { state: 'dry', wetness: 0, willRain: false, warnLap: 999, startLap: 999, endLap: 999 };
     this.currentTrack = buildTrack(trackId);
     this.renderer.loadTrack(this.currentTrack);
+    this.audio.setTrackMusicTheme(this.currentTrack.theme || 'classic');
 
     const playerDriver = DRIVERS.find((d) => d.isPlayer) || DRIVERS[0];
     const gridSlots = getStartingGrid(this.currentTrack, 1);
@@ -677,6 +682,7 @@ class ApexMiniGP {
     this.weather = { state: 'dry', wetness: 0, willRain: false, warnLap: 999, startLap: 999, endLap: 999 };
     this.currentTrack = buildTrack(trackId);
     this.renderer.loadTrack(this.currentTrack);
+    this.audio.setTrackMusicTheme(this.currentTrack.theme || 'classic');
 
     const playerDriver = DRIVERS.find((d) => d.isPlayer) || DRIVERS[0];
     // Flying start 70u before Start/Finish at 34 u/s so the player launches straight into their 1 hot lap!
@@ -822,6 +828,7 @@ class ApexMiniGP {
     const opts = this.getRaceOptions();
     this.currentTrack = buildTrack(trackId);
     this.renderer.loadTrack(this.currentTrack);
+    this.audio.setTrackMusicTheme(this.currentTrack.theme || 'classic');
     this._initRaceWeather(this.currentTrack, opts);
 
     const gridOrder = this.championship.getGridOrder();
@@ -842,6 +849,7 @@ class ApexMiniGP {
     });
     this.playerCar = this.cars.find((c) => c.isPlayer) || this.cars[0];
     this.prevPlayerLap = 1;
+    this.prevPlayerPosition = this.playerCar.gridIndex + 1;
     this.radioPitWarned = false;
     this.radioRuinedWarned = false;
     this.rivalAlertCooldown = 6.0; // Let Launch Control start banner shine cleanly before rival proximity radio!
@@ -1180,6 +1188,14 @@ class ApexMiniGP {
 
     const p = this.playerCar;
 
+    // Thrilling stereo musical lift whenever the player cleanly overtakes a rival during racing!
+    if (this.sessionMode === 'race' && !p.finished) {
+      if (this.raceTime > 5.0 && p.pitState === 'none' && p.position < this.prevPlayerPosition) {
+        this.audio.playOvertakeStinger();
+      }
+      this.prevPlayerPosition = p.position;
+    }
+
     // Record Ghost-Car telemetry during Time Trial & Qualifying
     if ((this.sessionMode === 'timetrial' || this.sessionMode === 'qualifying') && p.lap >= 1) {
       this.ghostRecorder.record(p.currentLapTime, p);
@@ -1250,6 +1266,7 @@ class ApexMiniGP {
       this.ui.setPitRequested(false, { silent: true });
       this.pitMinigame.reset();
       this.audio.playPitGo();
+      this.audio.triggerPitExitDrop();
       this.radioPitWarned = false;
       this.radioRuinedWarned = false;
       this.ui.triggerPitGoBanner(p.pitDuration, p.tireCompound);
@@ -1319,6 +1336,7 @@ class ApexMiniGP {
         } else if (p.lap === opts.totalLaps) {
           this.audio.playRadioBeep();
           this.audio.triggerCrowdCheer(0.8);
+          this.audio.triggerFinalLapMusic();
           this.ui.showBanner('📻 LETZTE RUNDE! ALLES GEBEN!', 1.9);
         } else {
           this.audio.playLapChime(false);
@@ -1331,6 +1349,7 @@ class ApexMiniGP {
       this.state = 'finishing';
       this.finishCooldown = 1.65;
       this.audio.playLapChime(true);
+      this.audio.playFinishFanfare(p.position);
       if (p.position <= 3) this.audio.triggerCrowdCheer(1.2);
       this.ui.showBanner(`🏁 ZIEL! PLATZ P${p.position}`, 2.0);
     }
@@ -1377,8 +1396,16 @@ class ApexMiniGP {
       this._fpsAccum = 0;
     }
 
-    // Dynamic F1 Action Soundtrack across Menu, Garage, Countdown, Racing & Pause!
-    this.audio.updateAmbientMusic(frameDt, this.state, this.playerCar);
+    // Dynamic Adaptive F1 Action Soundtrack across Menu, Garage, Flyover, Countdown, Racing, Pit, Final Lap & Podium!
+    this._musicCtx.cars = this.cars;
+    this._musicCtx.wetness = this.weather ? this.weather.wetness || 0 : 0;
+    this._musicCtx.isFinalLap = Boolean(
+      this.sessionMode === 'race' &&
+      this.playerCar &&
+      this.playerCar.lap >= (this.getRaceOptions().totalLaps || 5)
+    );
+    this._musicCtx.countdownStep = this.state === 'countdown' ? this.countdownStep : 0;
+    this.audio.updateAmbientMusic(frameDt, this.state, this.playerCar, this._musicCtx);
 
     if (this.state === 'paused' || this.state === 'results' || this.state === 'podium' || this.state === 'quali_grid') {
       // Static overlay screen -> render once on entry instead of spinning the GPU 120x/sec!
