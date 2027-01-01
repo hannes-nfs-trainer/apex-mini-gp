@@ -466,6 +466,25 @@ export const PHYSICS = {
   fuelBurnSpeedMax: 1.85     // scales non-linearly with throttle * (0.25 + 0.75*(speed/maxSpeed)^1.65)
 };
 
+export const HUD_LAYOUT_KEYS = ['steer', 'brake', 'gas', 'boost', 'pit'];
+
+export function sanitizeHudLayout(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  let validCount = 0;
+  for (const key of HUD_LAYOUT_KEYS) {
+    const pt = raw[key];
+    if (pt && Number.isFinite(Number(pt.x)) && Number.isFinite(Number(pt.y))) {
+      out[key] = {
+        x: Math.round(Math.max(0.03, Math.min(0.97, Number(pt.x))) * 10000) / 10000,
+        y: Math.round(Math.max(0.05, Math.min(0.95, Number(pt.y))) * 10000) / 10000
+      };
+      validCount++;
+    }
+  }
+  return validCount > 0 ? out : null;
+}
+
 const STORAGE_KEY = 'apex_mini_gp_save_v2';
 
 export function loadSaveData() {
@@ -490,6 +509,7 @@ export function loadSaveData() {
       steerSensitivity: 100, // 40..130 (%) player steering multiplier on calm base
       touchButtonSize: 100,  // 70..145 (%) mobile touch control scale
       cameraDistance: 100,   // 55..135 (%) camera distance scale (smaller = closer/bigger car!)
+      hudLayout: null,       // null (defaults) or { steer, brake, gas, boost, pit: { x: 0..1, y: 0..1 } }
       soundEnabled: true,
       masterVolume: 85,      // 0..100 (%)
       musicVolume: 100,      // 0..100 (%)
@@ -506,6 +526,7 @@ export function loadSaveData() {
     mergedSettings.steerSensitivity = clampInt(mergedSettings.steerSensitivity, 40, 130, 100);
     mergedSettings.touchButtonSize = clampInt(mergedSettings.touchButtonSize, 70, 145, 100);
     mergedSettings.cameraDistance = clampInt(mergedSettings.cameraDistance, 55, 135, 100);
+    mergedSettings.hudLayout = sanitizeHudLayout(mergedSettings.hudLayout);
     mergedSettings.masterVolume = clampInt(mergedSettings.masterVolume, 0, 100, 85);
     mergedSettings.musicVolume = clampInt(mergedSettings.musicVolume, 0, 100, 100);
     mergedSettings.engineVolume = clampInt(mergedSettings.engineVolume, 0, 100, 100);

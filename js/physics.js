@@ -111,10 +111,13 @@ export function createCarState(driver, gridSlot, gridIndex, track = null) {
 
     // Individual F1 team pit box state machine
     pitState: 'none',      // 'none' | 'entering' | 'servicing' | 'exiting'
+    pitRequested: false,   // Player Auto-Box toggle armed
+    autoPitGuiding: false, // True while Auto-Box is actively guiding car into pit entry
     pitS: 0,
     pitEntryStartS: 0,
     pitEntryOffX: 0,
     pitEntryOffZ: 0,
+    pitEntryDecayDist: 26,
     pitTimer: 0,
     pitDuration: PHYSICS.pitStopDuration,
     pitBreakdown: null,
@@ -168,7 +171,9 @@ export function createCarState(driver, gridSlot, gridIndex, track = null) {
     aiPassCommitTimer: 0,
     aiMistakeTimer: 0,
     aiMistakeFactor: 1,
-    aiWantsPit: false
+    aiWantsPit: false,
+    // Realistic staggered critical tire-wear threshold per AI driver (~19%..35% remaining health = 65%..81% wear)
+    aiPitTireThresh: driver.isPlayer ? 0 : Math.max(19, Math.min(35, 21 + ((gridIndex * 3) % 7) * 2.1 + (Math.random() - 0.5) * 3.0))
   };
 }
 
@@ -305,11 +310,14 @@ export function snapshotCarStates(cars) {
 export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, options) {
   const { totalLaps, pitStopsEnabled, handlingMode, difficulty, upgrades, setup, weather, isSoloSession } = options;
   const diff = DIFFICULTY_PRESETS[difficulty] || DIFFICULTY_PRESETS.medium;
-  const upg = car.isPlayer ? getPlayerUpgradeStats(upgrades, setup) : null;
+  const sharedUpg = getPlayerUpgradeStats(upgrades, setup);
+  const upg = car.isPlayer ? sharedUpg : null;
+  // Same pit-lane speed limit & baseline pit stop duration for BOTH player & AI!
+  const pitUpg = sharedUpg;
   const wetness = Math.max(0, Math.min(1, weather?.wetness || 0));
   const compound = TIRE_COMPOUNDS[car.tireCompound] || TIRE_COMPOUNDS.soft;
   if (car.pitState === 'none') {
-    car.pitDuration = upg ? upg.pitDuration : PHYSICS.pitStopDuration;
+    car.pitDuration = pitUpg ? pitUpg.pitDuration : PHYSICS.pitStopDuration;
   }
 
   car.wallImpact = 0;
@@ -334,13 +342,13 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
 
   // Handle F1 Recovery Tow Truck sequence when out of fuel!
   if (car.towState !== 'none') {
-    stepTowSequence(car, track, raceTime, dt, totalLaps, upg);
+    stepTowSequence(car, track, raceTime, dt, totalLaps, pitUpg);
     return;
   }
 
-  // Handle automated F1 pit lane & team pit box sequence
+  // Handle automated F1 pit lane & team pit box sequence (same pit speed & stand time for Player & AI!)
   if (car.pitState !== 'none') {
-    stepPitSequence(car, track, raceTime, dt, totalLaps, upg);
+    stepPitSequence(car, track, raceTime, dt, totalLaps, pitUpg);
     return;
   }
   car.pitLift = 0;
@@ -354,6 +362,8 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     car.towState = 'stopping';
     car.towTimer = 0;
     car.towEvent = 'out_of_fuel';
+    car.pitRequested = false;
+    car.autoPitGuiding = false;
     car.driftIntensity = 0;
     car.driftVisualAngle = 0;
     car.frontSlideAmount = 0;
@@ -366,7 +376,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
     car.slipstreamCharge = 0;
     car.slipstreamBoostTimer = 0;
     car.isDrifting = false;
-    stepTowSequence(car, track, raceTime, dt, totalLaps, upg);
+    stepTowSequence(car, track, raceTime, dt, totalLaps, pitUpg);
     return;
   }
 
@@ -385,10 +395,18 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
   const isOffroad = q.surface === 'grass' || q.surface === 'gravel' || q.surface === 'sand';
   const isCurb = q.surface === 'curb';
 
-  // Smooth Pit Lane Entry Trigger (captures exact entry offset -> ZERO lateral snap or nose jerk!)
+  // Smooth Pit Lane Entry Trigger (manual OR Auto-Box generous capture -> ZERO missed pit entries!)
   // Blocked on the player's FINAL LAP so you can NEVER accidentally enter the pits right before the finish line and lose!
   const isPlayerFinalLap = car.isPlayer && totalLaps < 900 && car.lap >= totalLaps;
   const canPit = !car.finished && !car.hasPittedThisLap && car.lap >= 1 && car.lap <= totalLaps && !isPlayerFinalLap;
+  const wantAutoPit = Boolean(car.isPlayer && controls.wantPit && canPit && pitStopsEnabled);
+  car.pitRequested = wantAutoPit;
+  car.autoPitGuiding = false;
+
+  const uNow = q.sample.u;
+  const distToPitEntryU = ((track.pitEntryU - uNow) + 1) % 1;
+  const distToPitEntryM = distToPitEntryU * track.totalLength;
+
   if (canPit && pitStopsEnabled) {
     const pit = q.pitInfo;
     const nearPitEntry = pit.index >= 1 && pit.index <= 30 && pit.dist < track.pitHalfWidth + 1.5;
@@ -397,16 +415,28 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       nearPitEntry &&
       fwdSpeed > 3 &&
       q.lateral < -(track.halfWidth - 0.6);
-    const enteringAI = !car.isPlayer && controls.wantPit && pit.index <= 34 && pit.dist < track.pitHalfWidth + 3.6;
+    // Generous Auto-Box capture right across the entry mouth (pit.index <= 26 stays cleanly BEFORE the concrete pit wall!)
+    const enteringAutoBox =
+      wantAutoPit &&
+      !q.onBranch &&
+      fwdSpeed > 2 &&
+      ((pit.index >= 0 && pit.index <= 26 && pit.dist < track.halfWidth + track.pitHalfWidth + 11.5) ||
+        (distToPitEntryM < 22 && q.lateral < 2.5));
+    const enteringAI = !car.isPlayer && controls.wantPit && pit.index <= 34 && pit.dist < track.pitHalfWidth + 6.5;
 
-    if (enteringManually || enteringAI) {
-      const startPitS = Math.max(0, pit.sample.s);
+    if (enteringManually || enteringAutoBox || enteringAI) {
+      const clampedIdx = enteringAutoBox ? Math.min(12, pit.index) : pit.index;
+      const startPitS = Math.max(0, track.pitSamples[clampedIdx]?.s ?? pit.sample.s ?? 0);
       const startPt = samplePitAtS(track, startPitS);
       car.pitState = 'entering';
+      car.pitRequested = false;
+      car.autoPitGuiding = false;
       car.pitS = startPitS;
       car.pitEntryStartS = startPitS;
       car.pitEntryOffX = car.x - startPt.x;
       car.pitEntryOffZ = car.z - startPt.z;
+      const offMag = Math.hypot(car.pitEntryOffX, car.pitEntryOffZ);
+      car.pitEntryDecayDist = Math.max(26, Math.min(46, offMag * 2.1 + 14));
       car.pitEvent = 'enter';
       car.slipAmount = 0;
       car.driftIntensity = 0;
@@ -418,7 +448,7 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       car.driftExitHookPower = 0;
       car.isDrifting = false;
       car.skidding = false;
-      stepPitSequence(car, track, raceTime, dt, totalLaps, upg);
+      stepPitSequence(car, track, raceTime, dt, totalLaps, pitUpg);
       return;
     }
   }
@@ -621,12 +651,46 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
 
   const wantReverse = Boolean(controls.reverse);
   const manualBrake = wantReverse ? 1 : Math.max(0, Math.min(1, controls.brake || 0));
-  const rawSteer = Math.max(-1, Math.min(1, controls.steer || 0));
+  let rawSteer = Math.max(-1, Math.min(1, controls.steer || 0));
   let rawThrottle = wantReverse ? 0 : Math.max(0, Math.min(1, controls.throttle || 0));
   let rawBrake = manualBrake;
 
+  // Auto-Box Smooth Approach Guiding: when player toggled BOX AKTIV and approaches the pit straight,
+  // smoothly guide steering onto the pit-entry line & modulate approach speed so the pit mouth is NEVER missed!
+  if (wantAutoPit && !q.onBranch && !wantReverse && (distToPitEntryM < 175 || (q.pitInfo && q.pitInfo.index <= 28 && q.pitInfo.dist < track.halfWidth + 24))) {
+    car.autoPitGuiding = true;
+    const approachFrac = Math.max(0, Math.min(1, 1 - distToPitEntryM / 175));
+    let aimX, aimZ;
+    if (distToPitEntryM < 62) {
+      const pGoal = track.pitSamples[Math.min(8, Math.max(2, (q.pitInfo?.index || 0) + 2))];
+      aimX = pGoal.x;
+      aimZ = pGoal.z;
+    } else {
+      const look = Math.min(36, Math.max(16, distToPitEntryM * 0.45));
+      const ptAhead = sampleTrackAtS(track, q.sample.s + look);
+      const latShift = -(track.halfWidth * (0.55 + 0.55 * approachFrac));
+      aimX = ptAhead.x + ptAhead.nx * latShift;
+      aimZ = ptAhead.z + ptAhead.nz * latShift;
+    }
+    const desiredH = Math.atan2(aimX - car.x, aimZ - car.z);
+    const angErr = wrapAngle(desiredH - car.heading);
+    const guideSteer = Math.max(-1, Math.min(1, -angErr * 2.55));
+    // Smoothly increase auto-guide authority as car closes in on the pit entry mouth
+    const guideBlend = 0.45 + 0.55 * Math.pow(approachFrac, 0.7);
+    rawSteer = rawSteer * (1 - guideBlend) + guideSteer * guideBlend;
+
+    // Gentle speed control near pit mouth so the car enters cleanly without overshooting
+    const targetApproachSpd = Math.max(pitUpg.pitSpeedLimit + 4, 30 + (1 - approachFrac) * 16);
+    if (fwdSpeed > targetApproachSpd + 2) {
+      rawThrottle = Math.min(rawThrottle, 0.15);
+      rawBrake = Math.max(rawBrake, Math.min(0.85, (fwdSpeed - targetApproachSpd) / 14));
+    } else if (fwdSpeed < 18 && rawThrottle < 0.5) {
+      rawThrottle = 0.75;
+    }
+  }
+
   // Smart Adaptive Auto-Gas Corner Assist: prevents slamming into tight hairpins at 300 km/h when Auto-Gas is ON!
-  if (car.isPlayer && options.autoGas && !wantReverse && manualBrake < 0.05 && rawThrottle > 0.5 && !isOffroad) {
+  if (car.isPlayer && options.autoGas && !wantReverse && !car.autoPitGuiding && manualBrake < 0.05 && rawThrottle > 0.5 && !isOffroad) {
     const assist = computeAutoGasCornerAssist(
       car, track, q, fwdSpeed, rawSteer, handlingMode, wetness, compound, pitStopsEnabled
     );
@@ -1358,8 +1422,9 @@ export function stepCarPhysics(car, controls, track, allCars, raceTime, dt, opti
       tireDrain += PHYSICS.tireWearOffroadExtra * (0.4 + 0.6 * speedFrac) * lapLengthNorm;
     }
 
-    // Apply player Tire Compound & Fuel Tank upgrades!
-    if (upg) tireDrain *= upg.tireWearMul;
+    // Apply identical Tire Compound wear factor to Player & AI (1:1 tire wear parity!)
+    // Fuel Tank upgrade continues to scale fuel burn cleanly.
+    if (pitUpg) tireDrain *= pitUpg.tireWearMul;
 
     car.tireHealth = Math.max(0, car.tireHealth - tireDrain * dt);
     car.tireDrainNorm = Math.min(1, tireDrain / 3.4);
@@ -1668,35 +1733,30 @@ function stepTowSequence(car, track, raceTime, dt, totalLaps, upg = null) {
 }
 
 /**
- * Dynamic Convex Proportional Pit-Stop Duration:
- * - Clean car (0% damage) is significantly faster (up to -2.4s saved vs heavily damaged car!)
- * - Strictly convex curve per wear/fuel % -> 2x 50% stops (~3.04s total) are MUCH faster than 1x 100% stop (~5.74s)!
- * - Scales cleanly with Garage Pit-Crew upgrade level.
+ * Unified F1 Pit-Stop Duration (1:1 identical baseline stand time for Player & AI!):
+ * - Base stand time matches PHYSICS.pitStopDuration (2.35s) scaled identically by Pit-Crew level
+ * - Plus identical repair penalty for heavy wing/body damage (> 8%)
  */
 export function computeDynamicPitDuration(car, upg = null) {
   const crewScale = upg ? Math.max(0.45, upg.pitDuration / PHYSICS.pitStopDuration) : 1.0;
   const tireLoss = Math.max(0, Math.min(1, (100 - (car.tireHealth ?? 100)) / 100));
-  const changingCompound = Boolean(car.nextPitCompound && car.nextPitCompound !== car.tireCompound);
-  const effTireWork = changingCompound ? Math.max(tireLoss, 0.25) : tireLoss;
   const fuelLoss = Math.max(0, Math.min(1, (100 - (car.fuel ?? 100)) / 100));
   const dmg = Math.max(0, Math.min(1, car.damage || 0));
 
-  const tBase = 0.24 * crewScale;
-  const tTire = (0.35 * effTireWork + 2.55 * Math.pow(effTireWork, 2.35)) * crewScale;
-  const tFuel = (0.30 * fuelLoss + 2.30 * Math.pow(fuelLoss, 2.35)) * crewScale;
-  const tDamage = dmg > 0.02 ? (0.45 * dmg + 1.95 * Math.pow(dmg, 1.8)) * crewScale : 0;
-  const total = Math.max(0.40, tBase + tTire + tFuel + tDamage);
+  const tBase = PHYSICS.pitStopDuration * crewScale;
+  const tDamage = dmg > 0.08 ? (0.35 + dmg * 0.95) * crewScale : 0;
+  const total = Math.round(Math.max(1.0, tBase + tDamage) * 100) / 100;
 
   return {
     total,
     tBase,
-    tTire,
-    tFuel,
+    tTire: tBase * 0.65,
+    tFuel: tBase * 0.35,
     tDamage,
     tireLossPct: Math.round(tireLoss * 100),
     fuelLossPct: Math.round(fuelLoss * 100),
     damagePct: Math.round(dmg * 100),
-    isClean: dmg <= 0.04
+    isClean: dmg <= 0.08
   };
 }
 
@@ -1755,9 +1815,10 @@ function stepPitSequence(car, track, raceTime, dt, totalLaps, upg = null) {
     const pt = samplePitAtS(track, Math.min(car.pitS, box.pitS));
     const ptAhead = samplePitAtS(track, Math.min(car.pitS + 5.0, box.pitS));
 
-    // Smoothly decay initial entry offset over first 26u -> ZERO teleport or sideways jerk!
+    // Smoothly decay initial entry offset over adaptive decay distance -> ZERO teleport or sideways jerk!
+    const decayDist = car.pitEntryDecayDist || 26;
     const entryTraveled = Math.max(0, car.pitS - (car.pitEntryStartS || 0));
-    const entryT = Math.min(1, entryTraveled / 26);
+    const entryT = Math.min(1, entryTraveled / decayDist);
     const entryRemain = 1 - entryT * entryT * (3 - 2 * entryT);
 
     // Smoothly blend lateral position from fast lane (0) into this team's pit bay
@@ -1779,7 +1840,7 @@ function stepPitSequence(car, track, raceTime, dt, totalLaps, upg = null) {
     car.z = pt.z + bayDz * pullBlend + (car.pitEntryOffZ || 0) * entryRemain;
 
     // Analytic curve tangent heading -> silky smooth nose alignment (zero position-delta twitch!)
-    const entryAheadT = Math.min(1, (entryTraveled + 5.0) / 26);
+    const entryAheadT = Math.min(1, (entryTraveled + 5.0) / decayDist);
     const entryAheadRemain = 1 - entryAheadT * entryAheadT * (3 - 2 * entryAheadT);
     const aheadX = ptAhead.x + bayDx * pullBlendAhead + (car.pitEntryOffX || 0) * entryAheadRemain;
     const aheadZ = ptAhead.z + bayDz * pullBlendAhead + (car.pitEntryOffZ || 0) * entryAheadRemain;
@@ -1866,6 +1927,8 @@ function stepPitSequence(car, track, raceTime, dt, totalLaps, upg = null) {
     if (car.pitTimer >= pitDuration) {
       car.tireHealth = 100;
       car.fuel = 100;
+      car.tiresRuined = false;
+      car.inLimpMode = false;
       if ((car.damage || 0) > 0.08) {
         car.repairedDamage = true;
       }
@@ -1879,7 +1942,13 @@ function stepPitSequence(car, track, raceTime, dt, totalLaps, upg = null) {
       car.pitPhase = 'idle';
       car.pitCount += 1;
       car.hasPittedThisLap = true;
+      car.pitRequested = false;
+      car.autoPitGuiding = false;
       car.aiWantsPit = false;
+      if (!car.isPlayer) {
+        // Fresh staggered critical tire threshold for the next stint!
+        car.aiPitTireThresh = Math.max(19, Math.min(35, 21 + ((car.gridIndex * 3 + car.pitCount * 2) % 7) * 2.1 + (Math.random() - 0.5) * 3.5));
+      }
       car.pitState = 'exiting';
       car.pitS = box.pitS;
       car.pitEvent = 'service_done';

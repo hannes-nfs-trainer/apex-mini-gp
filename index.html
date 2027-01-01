@@ -13,23 +13,23 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
-  <link rel="stylesheet" href="./css/style.css?v=69">
+  <link rel="stylesheet" href="./css/style.css?v=70">
   <script type="importmap">
     {
       "imports": {
         "three": "./vendor/three.module.min.js",
-        "./js/config.js": "./js/config.js?v=69",
-        "./js/tracks.js": "./js/tracks.js?v=69",
-        "./js/racingLine.js": "./js/racingLine.js?v=69",
-        "./js/pitMinigame.js": "./js/pitMinigame.js?v=69",
-        "./js/physics.js": "./js/physics.js?v=69",
-        "./js/ai.js": "./js/ai.js?v=69",
-        "./js/ghost.js": "./js/ghost.js?v=69",
-        "./js/renderer.js": "./js/renderer.js?v=69",
-        "./js/audio.js": "./js/audio.js?v=69",
-        "./js/championship.js": "./js/championship.js?v=69",
-        "./js/ui.js": "./js/ui.js?v=69",
-        "./js/main.js": "./js/main.js?v=69"
+        "./js/config.js": "./js/config.js?v=70",
+        "./js/tracks.js": "./js/tracks.js?v=70",
+        "./js/racingLine.js": "./js/racingLine.js?v=70",
+        "./js/pitMinigame.js": "./js/pitMinigame.js?v=70",
+        "./js/physics.js": "./js/physics.js?v=70",
+        "./js/ai.js": "./js/ai.js?v=70",
+        "./js/ghost.js": "./js/ghost.js?v=70",
+        "./js/renderer.js": "./js/renderer.js?v=70",
+        "./js/audio.js": "./js/audio.js?v=70",
+        "./js/championship.js": "./js/championship.js?v=70",
+        "./js/ui.js": "./js/ui.js?v=70",
+        "./js/main.js": "./js/main.js?v=70"
       }
     }
   </script>
@@ -206,14 +206,15 @@
                     <span class="tsp-circle tsp-gas">∧</span>
                   </div>
                 </div>
+                <button id="btn-open-hud-editor-menu" class="btn btn-secondary btn-sm hud-editor-launch-btn" type="button">🎛️ Steuerung anpassen (Positionen)</button>
               </div>
 
               <div class="controls-card">
                 <div class="settings-col-title">Steuerung &amp; Taktik</div>
-                <span><b>Lights Out:</b> 5 rote Lichter gehen nach Zufallszeit aus! Im Grünen halten oder blitzschnell reagieren = Raketenstart (zu früh = Wheelspin).</span>
-                <span><b>ERS &amp; Box:</b> Bremsen lädt ⚡ ERS automatisch auf · Tippen auf Geraden zündet Boost · Boxenstopp mit 2-Takt-Timing (2,0–3,5s)!</span>
-                <span><b>Mac:</b> WASD / Pfeile · <b>Leertaste</b> ERS / Box-Timing · <b>Shift</b> Drift · <b>L</b> Ideallinie · <b>P</b> Pause</span>
-                <span><b>iPhone:</b> Links Analog-Lenkrad · Rechts Bremse, Auto-Gas / Rückwärts &amp; ⚡ ERS-Boost</span>
+                <span><b>Lights Out:</b> 5 rote Lichter gehen nach Zufallszeit aus! Im grünen Optimal-Bereich halten oder blitzschnell reagieren = Perfekter Start.</span>
+                <span><b>Auto-Box &amp; ERS:</b> <b>BOX</b>-Button (oder Taste <b>B</b>) aktiviert automatisches Einfädeln in die Boxengasse · Bremsen lädt ⚡ ERS.</span>
+                <span><b>Mac:</b> WASD / Pfeile · <b>Leertaste</b> ERS / Box-Timing · <b>B</b> Auto-Box · <b>Shift</b> Drift · <b>L</b> Ideallinie · <b>P</b> Pause</span>
+                <span><b>iPhone:</b> Links Lenkrad · Rechts Bremse, Gas/Rückwärts, ⚡ ERS &amp; BOX (alle frei positionierbar unter „Steuerung anpassen“)</span>
               </div>
             </div>
 
@@ -358,31 +359,37 @@
       </div>
     </div>
 
-    <!-- Top Center: Start Lights, Launch Control Bar & Team Radio Banners -->
+    <!-- Top Center: Unified Minimalist Start Gantry, Launch Sweet-Spot & Banners -->
     <div class="hud-top-center">
-      <div id="start-lights" class="start-lights hidden">
-        <div class="light-dot" data-light="0"></div>
-        <div class="light-dot" data-light="1"></div>
-        <div class="light-dot" data-light="2"></div>
-        <div class="light-dot" data-light="3"></div>
-        <div class="light-dot" data-light="4"></div>
-      </div>
-      <div id="launch-bar-wrap" class="launch-bar-wrap hidden">
-        <div class="launch-head">
-          <span class="launch-label" id="launch-label">🚀 GAS IM TAKT TIPPEN!</span>
-          <div class="launch-pips" aria-hidden="true">
-            <span class="launch-pip" id="launch-pip-0"></span>
-            <span class="launch-pip" id="launch-pip-1"></span>
-            <span class="launch-pip" id="launch-pip-2"></span>
+      <div id="start-gantry-card" class="start-gantry-card hidden">
+        <div id="start-lights" class="start-lights hidden">
+          <div class="light-dot" data-light="0"></div>
+          <div class="light-dot" data-light="1"></div>
+          <div class="light-dot" data-light="2"></div>
+          <div class="light-dot" data-light="3"></div>
+          <div class="light-dot" data-light="4"></div>
+        </div>
+        <div id="launch-bar-wrap" class="launch-bar-wrap hidden">
+          <div class="launch-head">
+            <span class="launch-label" id="launch-label">GAS TIPPEN</span>
+            <div class="launch-pips" aria-hidden="true">
+              <span class="launch-pip" id="launch-pip-0"></span>
+              <span class="launch-pip" id="launch-pip-1"></span>
+              <span class="launch-pip" id="launch-pip-2"></span>
+            </div>
           </div>
+          <div class="launch-track">
+            <div class="launch-fill" id="launch-fill"></div>
+            <div class="launch-zone"><span class="launch-zone-tag">OPTIMAL</span></div>
+            <div class="launch-red-zone"></div>
+            <div class="launch-needle" id="launch-needle"></div>
+          </div>
+          <span class="launch-sub" id="launch-sub">Im Grünen halten</span>
         </div>
-        <div class="launch-track">
-          <div class="launch-fill" id="launch-fill"></div>
-          <div class="launch-zone"></div>
-          <div class="launch-red-zone"></div>
-          <div class="launch-needle" id="launch-needle"></div>
-        </div>
-        <span class="launch-sub" id="launch-sub">Alle ~0,5s antippen · Im Grünen halten!</span>
+      </div>
+      <div id="launch-result-pill" class="launch-result-pill hidden" aria-live="polite">
+        <span class="launch-result-title" id="launch-result-title">PERFEKTER START!</span>
+        <span class="launch-result-sub" id="launch-result-sub"></span>
       </div>
       <div id="race-banner" class="race-banner hidden"></div>
     </div>
@@ -405,18 +412,6 @@
       </div>
     </div>
 
-    <!-- Floating World-Space Pit Progress Ring -->
-    <div id="pit-ring-overlay" class="pit-ring-overlay hidden">
-      <svg viewBox="0 0 88 88" class="pit-svg">
-        <circle cx="44" cy="44" r="36" class="pit-bg"/>
-        <circle cx="44" cy="44" r="36" class="pit-fg" id="pit-ring-arc"/>
-      </svg>
-      <div class="pit-ring-text">
-        <span class="pit-ring-title">APEX BOX</span>
-        <span class="pit-ring-pct" id="pit-ring-pct">0%</span>
-      </div>
-    </div>
-
     <!-- Subtle Diegetic Mini-HUD directly beside Player Car (Tire + ERS + Apex/Brake cue) -->
     <div id="car-mini-hud" class="car-mini-hud hidden" aria-hidden="true">
       <div id="car-mini-feedback" class="car-mini-feedback hidden">🎯 APEX!</div>
@@ -432,35 +427,39 @@
       </div>
     </div>
 
-    <!-- Interactive F1 Pit-Stop Timing Minigame (2.0s – 3.5s depending on timing!) -->
-    <div id="pit-minigame-overlay" class="pit-minigame-overlay hidden" role="dialog" aria-label="Boxenstopp Timing-Minispiel">
-      <div class="pit-mg-head">
-        <span class="pit-mg-title" id="pit-mg-title">🔧 REIFENWECHSEL</span>
-        <div class="pit-mg-pips">
-          <span class="pit-mg-pip" id="pit-mg-pip-0"></span>
-          <span class="pit-mg-pip" id="pit-mg-pip-1"></span>
+    <!-- Unified Clean F1 Pit-Stop HUD Card (Progress Ring + Status + Color-Coded Tire Buttons + Optional Timing Bar) -->
+    <div id="pit-hud-card" class="pit-hud-card hidden" role="dialog" aria-label="Boxenstopp">
+      <div class="pit-card-main">
+        <div class="pit-card-ring">
+          <svg viewBox="0 0 56 56" class="pit-card-svg" aria-hidden="true">
+            <circle cx="28" cy="28" r="22" class="pit-card-bg"/>
+            <circle cx="28" cy="28" r="22" class="pit-card-fg" id="pit-card-ring-arc"/>
+          </svg>
+          <span class="pit-card-time" id="pit-card-time">2,4s</span>
         </div>
-        <span class="pit-mg-time" id="pit-mg-time">2,6s</span>
+        <div class="pit-card-info">
+          <div class="pit-card-head">
+            <span class="pit-card-status" id="pit-card-status">BOXENEINFAHRT</span>
+            <div class="pit-mg-pips" id="pit-mg-pips" aria-hidden="true">
+              <span class="pit-mg-pip" id="pit-mg-pip-0"></span>
+              <span class="pit-mg-pip" id="pit-mg-pip-1"></span>
+            </div>
+          </div>
+          <div class="pit-comp-btns" id="pit-comp-btns">
+            <button type="button" class="pit-comp-btn comp-soft" data-pitcomp="soft" aria-label="Soft Reifen"><span class="pit-dot"></span>S</button>
+            <button type="button" class="pit-comp-btn comp-medium" data-pitcomp="medium" aria-label="Medium Reifen"><span class="pit-dot"></span>M</button>
+            <button type="button" class="pit-comp-btn comp-hard" data-pitcomp="hard" aria-label="Hard Reifen"><span class="pit-dot"></span>H</button>
+            <button type="button" class="pit-comp-btn comp-wet" data-pitcomp="wet" aria-label="Regenreifen"><span class="pit-dot"></span>W</button>
+          </div>
+        </div>
       </div>
-      <div class="pit-mg-track" id="pit-mg-track">
-        <div class="pit-mg-good" id="pit-mg-good"></div>
-        <div class="pit-mg-sweet" id="pit-mg-sweet"></div>
-        <div class="pit-mg-cursor" id="pit-mg-cursor"></div>
-      </div>
-      <div class="pit-mg-foot">
-        <span class="pit-mg-hint" id="pit-mg-hint">Im grünen Bereich tippen! (Leertaste / Tippen)</span>
-        <button id="btn-pit-mg-tap" class="pit-mg-tap-btn" type="button">⚡ JETZT!</button>
-      </div>
-    </div>
-
-    <!-- In-Pit Quick Tire Compound Picker (appears automatically on Pit Entry & Service!) -->
-    <div id="pit-compound-picker" class="pit-compound-picker hidden">
-      <span class="pit-comp-title">🛞 REIFENWAHL IN DER BOX</span>
-      <div class="pit-comp-btns" id="pit-comp-btns">
-        <button type="button" class="pit-comp-btn" data-pitcomp="soft">🔴 WEICH</button>
-        <button type="button" class="pit-comp-btn" data-pitcomp="medium">🟡 MED</button>
-        <button type="button" class="pit-comp-btn" data-pitcomp="hard">⚪ HART</button>
-        <button type="button" class="pit-comp-btn" data-pitcomp="wet">🔵 REGEN</button>
+      <div class="pit-card-timing hidden" id="pit-card-timing">
+        <div class="pit-mg-track" id="pit-mg-track">
+          <div class="pit-mg-good" id="pit-mg-good"></div>
+          <div class="pit-mg-sweet" id="pit-mg-sweet"></div>
+          <div class="pit-mg-cursor" id="pit-mg-cursor"></div>
+        </div>
+        <button id="btn-pit-mg-tap" class="pit-mg-tap-btn" type="button">⚡ TIPPEN</button>
       </div>
     </div>
 
@@ -508,10 +507,10 @@
       </div>
     </div>
 
-    <!-- Purist Touch Controls (iPhone / Touch devices only) -->
+    <!-- Direct-Positioned Touch Controls + Right-Side Auto-Box Toggle (individually movable via HUD Layout Editor!) -->
     <div id="touch-controls" class="touch-controls">
-      <!-- Left Thumb: Minimalist Analog Steering Rail -->
-      <div class="touch-steer-zone" id="touch-steer-pad" aria-label="Analog-Lenkung">
+      <!-- Analog Steering Rail (Touch devices) -->
+      <div class="touch-steer-zone hud-movable touch-only-ctrl" id="touch-steer-pad" data-hudkey="steer" aria-label="Analog-Lenkung">
         <div class="steer-rail" id="touch-steer-rail">
           <span class="steer-chev steer-chev-l">‹</span>
           <span class="steer-center-tick"></span>
@@ -521,34 +520,44 @@
         </div>
       </div>
 
-      <!-- Right Thumb: 2 Minimalist Circular Pedals + Live ERS Boost Ring -->
-      <div class="touch-right-purist">
-        <div class="touch-circle boost-circle" id="touch-boost-btn" aria-label="ERS Boost">
-          <svg viewBox="0 0 48 48" class="ers-ring-svg" aria-hidden="true">
-            <circle cx="24" cy="24" r="21" class="ers-ring-bg"/>
-            <circle cx="24" cy="24" r="21" class="ers-ring-fg" id="touch-ers-ring"/>
-          </svg>
-          <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
-            <path d="M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5L13 2Z" fill="currentColor"/>
-          </svg>
-          <span class="ers-btn-tag">ERS</span>
-        </div>
-        <div class="touch-pedals-row">
-          <div class="touch-circle brake-circle" id="touch-brake-btn" aria-label="Bremse & Drift">
-            <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
-              <path d="M6 12H18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
-            </svg>
-          </div>
-          <div class="touch-circle gas-circle" id="touch-gas-btn" aria-label="Gas">
-            <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
-              <path d="M7 15L12 9L17 15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            <span class="auto-dot" id="touch-gas-dot"></span>
-          </div>
-        </div>
+      <!-- ERS Boost Ring (Touch devices) -->
+      <div class="touch-circle boost-circle hud-movable touch-only-ctrl" id="touch-boost-btn" data-hudkey="boost" aria-label="ERS Boost">
+        <svg viewBox="0 0 48 48" class="ers-ring-svg" aria-hidden="true">
+          <circle cx="24" cy="24" r="21" class="ers-ring-bg"/>
+          <circle cx="24" cy="24" r="21" class="ers-ring-fg" id="touch-ers-ring"/>
+        </svg>
+        <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
+          <path d="M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5L13 2Z" fill="currentColor"/>
+        </svg>
+        <span class="ers-btn-tag">ERS</span>
       </div>
+
+      <!-- Brake & Drift Circle (Touch devices) -->
+      <div class="touch-circle brake-circle hud-movable touch-only-ctrl" id="touch-brake-btn" data-hudkey="brake" aria-label="Bremse & Drift">
+        <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
+          <path d="M6 12H18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+      </div>
+
+      <!-- Gas / Auto-Gas Reverse Circle (Touch devices) -->
+      <div class="touch-circle gas-circle hud-movable touch-only-ctrl" id="touch-gas-btn" data-hudkey="gas" aria-label="Gas">
+        <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
+          <path d="M7 15L12 9L17 15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="auto-dot" id="touch-gas-dot"></span>
+      </div>
+
+      <!-- Right-Side Auto-Box Toggle Button (Touch + Desktop during pit-enabled races!) -->
+      <button type="button" class="touch-pit-btn hud-movable hidden" id="touch-pit-btn" data-hudkey="pit" aria-label="Boxenstopp anfordern" aria-pressed="false" title="Auto-Box anfordern / abbrechen (B)">
+        <span class="pit-btn-dot" aria-hidden="true"></span>
+        <span class="pit-btn-code" id="touch-pit-code">BOX</span>
+        <span class="pit-btn-state" id="touch-pit-state">TIPPEN</span>
+      </button>
     </div>
   </div>
+
+  <!-- Safe-Area Inset Measurement Probe (reads exact Notch / Dynamic Island / Home-Indicator px) -->
+  <div id="safe-area-probe" class="safe-area-probe" aria-hidden="true"></div>
 
   <!-- Pause Overlay -->
   <div id="pause-overlay" class="overlay modal-overlay hidden">
@@ -614,6 +623,8 @@
               <span class="toggle-pill" id="pill-pause-racingline">AN</span>
             </button>
           </div>
+
+          <button id="btn-open-hud-editor-pause" class="btn btn-secondary btn-sm hud-editor-launch-btn" type="button">🎛️ Steuerung anpassen</button>
         </div>
 
         <!-- Right Column: Sound Mixer -->
@@ -1027,6 +1038,69 @@
     </div>
   </div>
 
+  <!-- Interactive HUD Layout Editor Overlay (Drag & Drop Button Positioning with Safe-Area Clamping!) -->
+  <div id="hud-editor-overlay" class="overlay hud-editor-overlay hidden" role="dialog" aria-label="Steuerung anpassen">
+    <div class="hud-ed-safe-frame" id="hud-editor-safe-frame" aria-hidden="true">
+      <span class="hud-ed-safe-label">SICHERER BEREICH</span>
+    </div>
+    <div class="hud-ed-ghost hud-ed-ghost-tl" aria-hidden="true">POS · RUNDE · ZEIT</div>
+    <div class="hud-ed-ghost hud-ed-ghost-tr" aria-hidden="true">KARTE</div>
+    <div class="hud-ed-ghost hud-ed-ghost-bc" aria-hidden="true">REIFEN · KM/H · BENZIN · ERS</div>
+
+    <div class="hud-ed-toolbar">
+      <div class="hud-ed-title-col">
+        <span class="hud-ed-title">🎛️ Steuerung anpassen</span>
+        <span class="hud-ed-sub">Buttons per Drag &amp; Drop verschieben</span>
+      </div>
+      <div class="hud-ed-actions">
+        <button id="btn-hud-ed-reset" class="btn btn-ghost btn-sm" type="button">↺ Standard</button>
+        <button id="btn-hud-ed-cancel" class="btn btn-secondary btn-sm" type="button">Abbrechen</button>
+        <button id="btn-hud-ed-save" class="btn btn-primary btn-sm" type="button">✓ Speichern</button>
+      </div>
+    </div>
+
+    <div class="hud-ed-stage" id="hud-editor-stage">
+      <div class="hud-ed-item hud-ed-steer" data-hudkey="steer" id="hud-ed-steer" role="slider" aria-label="Lenkung verschieben">
+        <div class="steer-rail">
+          <span class="steer-chev steer-chev-l">‹</span>
+          <span class="steer-center-tick"></span>
+          <div class="steer-knob"></div>
+          <span class="steer-chev steer-chev-r">›</span>
+        </div>
+        <span class="hud-ed-tag">Lenkung</span>
+      </div>
+
+      <div class="hud-ed-item touch-circle brake-circle" data-hudkey="brake" id="hud-ed-brake" role="button" aria-label="Bremse verschieben">
+        <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
+          <path d="M6 12H18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+        </svg>
+        <span class="hud-ed-tag">Bremse</span>
+      </div>
+
+      <div class="hud-ed-item touch-circle gas-circle" data-hudkey="gas" id="hud-ed-gas" role="button" aria-label="Gas verschieben">
+        <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
+          <path d="M7 15L12 9L17 15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="hud-ed-tag">Gas</span>
+      </div>
+
+      <div class="hud-ed-item touch-circle boost-circle ready" data-hudkey="boost" id="hud-ed-boost" role="button" aria-label="ERS verschieben">
+        <svg viewBox="0 0 24 24" class="pedal-svg" aria-hidden="true">
+          <path d="M13 2L4.5 13.5H11.5L10.5 22L19.5 10.5H12.5L13 2Z" fill="currentColor"/>
+        </svg>
+        <span class="ers-btn-tag">ERS</span>
+        <span class="hud-ed-tag">ERS</span>
+      </div>
+
+      <div class="hud-ed-item touch-pit-btn armed" data-hudkey="pit" id="hud-ed-pit" role="button" aria-label="BOX-Button verschieben">
+        <span class="pit-btn-dot" aria-hidden="true"></span>
+        <span class="pit-btn-code">BOX</span>
+        <span class="pit-btn-state">AUTO-BOX</span>
+        <span class="hud-ed-tag">Boxenstopp</span>
+      </div>
+    </div>
+  </div>
+
   <!-- PWA Install Guide Overlay (iPhone / Standalone Web App) -->
   <div id="install-overlay" class="overlay modal-overlay hidden">
     <div class="modal-card install-card">
@@ -1048,6 +1122,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=69"></script>
+  <script type="module" src="./js/main.js?v=70"></script>
 </body>
 </html>

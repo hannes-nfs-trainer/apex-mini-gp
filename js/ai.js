@@ -12,26 +12,47 @@ function wrapAngle(a) {
 }
 
 /**
+ * Exact 1:1 mirror of physics.js worn-tire grip cliff & ruined-tire top-speed loss
+ * so AI experiences the EXACT same performance drop on worn tires as the player!
+ */
+function getWornTireFactors(car, pitStopsEnabled) {
+  if (!pitStopsEnabled) return { speedMul: 1.0, gripMul: 1.0 };
+  const cliffH = PHYSICS.tireCliffHealth ?? 30;
+  let speedMul = 1.0;
+  let gripMul = 1.0;
+  if (car.tireHealth < cliffH) {
+    if (car.tireHealth <= 12) {
+      const frac = Math.max(0, car.tireHealth / 12);
+      speedMul = 0.52 + frac * 0.30;
+    } else {
+      const frac = (car.tireHealth - 12) / Math.max(1, cliffH - 12);
+      speedMul = 0.82 + frac * 0.18;
+    }
+    const lowRatio = Math.max(0, car.tireHealth / cliffH);
+    gripMul = PHYSICS.wornGripFactor + (0.84 - PHYSICS.wornGripFactor) * (lowRatio * lowRatio * 0.35 + lowRatio * 0.65);
+  } else {
+    gripMul = 0.84 + 0.16 * ((car.tireHealth - cliffH) / (100 - cliffH));
+  }
+  return { speedMul, gripMul };
+}
+
+/**
  * Compute optimal corner apex speed & physics braking-curve target speed
  * -> Bots stay flat-out on straights, brake late right into the apex, and accelerate hard out!
  */
 function computeOptimalTargetSpeed(car, track, profile, diff, pitStopsEnabled, wetness = 0, adaptPace = 1.0, adaptCorner = 1.0) {
+  const worn = getWornTireFactors(car, pitStopsEnabled);
   const maxStraight =
     PHYSICS.maxSpeed *
     profile.pace *
     diff.paceMul *
     adaptPace *
     car.aiMistakeFactor *
+    worn.speedMul *
     (1 - (car.damage || 0) * PHYSICS.maxDamageSpeedLoss);
   const comp = TIRE_COMPOUNDS[car.tireCompound] || TIRE_COMPOUNDS.soft;
   const compGrip = comp.gripMul * (1 - wetness) + comp.wetGripMul * wetness;
-  const tireCliff = PHYSICS.tireCliffHealth ?? 25;
-  const tireGripFactor =
-    (pitStopsEnabled && car.tireHealth < tireCliff
-      ? 0.80 + 0.17 * (car.tireHealth / tireCliff)
-      : pitStopsEnabled
-      ? 0.94 + 0.06 * Math.min(1, (car.tireHealth - tireCliff) / (100 - tireCliff))
-      : 1.0) * compGrip;
+  const tireGripFactor = worn.gripMul * compGrip;
 
   // Natural human-like cornering speed (varies slightly per corner via aiCornerPaceMul so bots aren't robotic!)
   const cornerImperf = car.aiCornerPaceMul ?? 1.0;
@@ -62,22 +83,18 @@ function computeOptimalTargetSpeed(car, track, profile, diff, pitStopsEnabled, w
  * Optimal corner speed along a branching route ("Abzweigung"), seamlessly looking past the merge!
  */
 function computeBranchTargetSpeed(car, track, branch, branchS, profile, diff, pitStopsEnabled, wetness = 0, adaptPace = 1.0, adaptCorner = 1.0) {
+  const worn = getWornTireFactors(car, pitStopsEnabled);
   const maxStraight =
     PHYSICS.maxSpeed *
     profile.pace *
     diff.paceMul *
     adaptPace *
     car.aiMistakeFactor *
+    worn.speedMul *
     (1 - (car.damage || 0) * PHYSICS.maxDamageSpeedLoss);
   const comp = TIRE_COMPOUNDS[car.tireCompound] || TIRE_COMPOUNDS.soft;
   const compGrip = comp.gripMul * (1 - wetness) + comp.wetGripMul * wetness;
-  const tireCliff = PHYSICS.tireCliffHealth ?? 25;
-  const tireGripFactor =
-    (pitStopsEnabled && car.tireHealth < tireCliff
-      ? 0.80 + 0.17 * (car.tireHealth / tireCliff)
-      : pitStopsEnabled
-      ? 0.94 + 0.06 * Math.min(1, (car.tireHealth - tireCliff) / (100 - tireCliff))
-      : 1.0) * compGrip;
+  const tireGripFactor = worn.gripMul * compGrip;
 
   const cornerImperf = car.aiCornerPaceMul ?? 1.0;
   const isNarrow = branch.halfWidth < 6.4;
@@ -205,7 +222,18 @@ export function computeAIControls(car, track, allCars, dt, options) {
     const needWetSwitch = rainIncomingOrActive && car.tireCompound !== 'wet' && lapsLeft >= 1;
     const needDrySwitch = isDryNow && car.tireCompound === 'wet' && lapsLeft >= 2;
     const needDamageRepair = (car.damage || 0) > 0.55 && lapsLeft >= 2;
-    const canNurseToFinish = !needWetSwitch && lapsLeft <= 1 && car.fuel > fuelNeededToFinish * 0.85 && car.tireHealth > 16;
+    // Individual staggered critical tire threshold (~19..35% remaining health) so AI cars don't all pit on the exact same lap!
+    const tireThresh = Number.isFinite(car.aiPitTireThresh)
+      ? car.aiPitTireThresh
+      : Math.max(20, Math.min(35, 27 + profile.pitStintBias * 14));
+    const tiresCritical = car.tireHealth <= tireThresh;
+    const tiresEmergency = car.tireHealth <= 18;
+    const canNurseToFinish =
+      !needWetSwitch &&
+      !tiresEmergency &&
+      lapsLeft <= 1 &&
+      car.fuel > fuelNeededToFinish * 0.85 &&
+      car.tireHealth > Math.max(20, tireThresh - 4);
 
     const pickDryCompound = (remLaps) => {
       if (remLaps >= 5) return 'hard';
@@ -217,10 +245,9 @@ export function computeAIControls(car, track, allCars, dt, options) {
       car.aiWantsPit = true;
       car.nextPitCompound = rainIncomingOrActive ? 'wet' : pickDryCompound(lapsLeft);
     } else if (!canNurseToFinish) {
-      const fuelThresh = 36 + profile.pitStintBias * 14;
-      const tireThresh = 32 + profile.pitStintBias * 12;
-      const undercutReady = car.aiStuckBehind && car.fuel < 50 && lapsLeft >= 2;
-      if ((lapsLeft >= 1 && (car.fuel < fuelThresh || car.tireHealth < tireThresh || undercutReady)) || (lapsLeft === 0 && car.fuel < 18)) {
+      const fuelThresh = 32 + profile.pitStintBias * 14;
+      const undercutReady = car.aiStuckBehind && (car.tireHealth < tireThresh + 8 || car.fuel < 48) && lapsLeft >= 2;
+      if ((lapsLeft >= 1 && (tiresCritical || car.fuel < fuelThresh || undercutReady)) || (lapsLeft === 0 && (car.fuel < 16 || car.tireHealth < 10))) {
         car.aiWantsPit = true;
         car.nextPitCompound = rainIncomingOrActive ? 'wet' : pickDryCompound(lapsLeft);
       }
@@ -403,11 +430,13 @@ export function computeAIControls(car, track, allCars, dt, options) {
     }
   }
 
-  // Pit entry override ONLY once cleanly onto the straight approaching pit mouth
+  // Pit entry override normalized by world meters -> works identically on short AND 2500u F1 tracks!
   const u = car.trackS / track.totalLength;
   const distToPitEntry = ((track.pitEntryU - u) + 1) % 1;
-  const approachingPit = car.aiWantsPit && (distToPitEntry < 0.08 || distToPitEntry > 0.98);
-  const steeringIntoPit = car.aiWantsPit && (distToPitEntry < 0.042 || distToPitEntry > 0.985);
+  const approachU = Math.min(0.12, 155 / Math.max(900, track.totalLength));
+  const steerInU = Math.min(0.065, 80 / Math.max(900, track.totalLength));
+  const approachingPit = car.aiWantsPit && (distToPitEntry < approachU || distToPitEntry > 0.985);
+  const steeringIntoPit = car.aiWantsPit && (distToPitEntry < steerInU || distToPitEntry > 0.988);
 
   // Dynamic Multi-Route ("Abzweigungen") AI Decision & Navigation!
   // On each lap, bots split naturally between Main Route and Alternate Branches (or dive into a branch to undercut traffic!)
@@ -497,6 +526,7 @@ export function computeAIControls(car, track, allCars, dt, options) {
   const targetCharge = diff.driftSkill > 0.85 ? 0.70 : 0.34;
   const wantCornerDrift =
     !steeringIntoPit &&
+    !car.tiresRuined &&
     car.aiDriftCooldown <= 0 &&
     (diff.driftSkill || 0) > 0.2 &&
     track.theme !== 'harbor' &&

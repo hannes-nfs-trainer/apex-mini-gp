@@ -7,21 +7,21 @@
 const STEP_CONFIGS = [
   {
     id: 'tires',
-    label: '🔧 REIFENWECHSEL',
-    hint: 'Im grünen Bereich tippen!',
-    speed: 1.28,
-    sweetHalf: 0.115,
-    goodHalf: 0.245,
-    maxTime: 1.65
+    label: 'REIFENWECHSEL',
+    hint: 'Grün treffen',
+    speed: 1.24,
+    sweetHalf: 0.125,
+    goodHalf: 0.255,
+    maxTime: 1.55
   },
   {
     id: 'release',
-    label: '🚦 FREIGABE (GO!)',
-    hint: 'Perfekter Jack-Drop!',
-    speed: 1.48,
-    sweetHalf: 0.105,
-    goodHalf: 0.23,
-    maxTime: 1.45
+    label: 'FREIGABE',
+    hint: 'GO!',
+    speed: 1.42,
+    sweetHalf: 0.115,
+    goodHalf: 0.24,
+    maxTime: 1.35
   }
 ];
 
@@ -78,26 +78,25 @@ export class PitStopMinigame {
   }
 
   /**
-   * Maps timing grades to authentic F1 pit-stop durations (~2.0s – 3.5s baseline),
-   * scaled cleanly by Garage Pit-Crew upgrade level and any wing damage repair.
+   * Maps timing grades to clean F1 pit-stop durations centered directly on PHYSICS.pitStopDuration (2.35s)
+   * so baseline player & AI stand times are 1:1 identical, with a crisp +/-0.35s timing reward/penalty!
    */
   _computeDurationFromResults() {
-    // Remaining unplayed steps assume average 1.35s contribution until tapped
-    let baseStop = 2.00;
+    let baseStop = 2.35;
     for (let i = 0; i < STEP_CONFIGS.length; i++) {
       const r = this.results[i];
       if (!r) {
-        baseStop += 0.45;
-      } else if (r === 'perfect') {
         baseStop += 0.0;
+      } else if (r === 'perfect') {
+        baseStop -= 0.18;
       } else if (r === 'good') {
-        baseStop += 0.38;
+        baseStop += 0.0;
       } else {
-        baseStop += 0.75;
+        baseStop += 0.22;
       }
     }
-    // Baseline range: 2.00s (2x perfect) .. 2.76s (2x good) .. 3.50s (2x miss)
-    const scaled = Math.max(1.35, baseStop * this.baseCrewScale) + this.damagePenalty;
+    // Baseline range: 1.99s (2x perfect) .. 2.35s (2x good = identical to AI!) .. 2.79s (2x miss)
+    const scaled = Math.max(1.0, baseStop * this.baseCrewScale) + this.damagePenalty * this.baseCrewScale;
     return Math.round(scaled * 100) / 100;
   }
 
@@ -135,13 +134,11 @@ export class PitStopMinigame {
       const mCount = this.results.filter((r) => r === 'miss').length;
       const durTxt = this.computedDuration.toFixed(1).replace('.', ',');
       if (pCount === 2) {
-        this.summaryText = `⚡ WELTREKORD-STOPP! ${durTxt}s`;
+        this.summaryText = `TOP-STOPP · ${durTxt}s`;
       } else if (mCount === 0) {
-        this.summaryText = `✅ SAUBERER STOPP! ${durTxt}s`;
-      } else if (mCount === 1) {
-        this.summaryText = `🔧 LEICHTER HAKLER · ${durTxt}s`;
+        this.summaryText = `SAUBER · ${durTxt}s`;
       } else {
-        this.summaryText = `⚠️ RADMUTTER KLEMMT! ${durTxt}s`;
+        this.summaryText = `FERTIG · ${durTxt}s`;
       }
       this.pendingEvent = { type: 'finished', grade, duration: this.computedDuration, summary: this.summaryText };
     }
